@@ -1,7 +1,7 @@
 import os
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.vectorstores import FAISS
 
 
@@ -22,8 +22,22 @@ def embed_document(file_path):
         loader = TextLoader(file_path)
         documents = loader.load()
 
+    print("Cleaning text...")
+    import re
+    for doc in documents:
+        # 1. Normalize whitespace (tabs, newlines -> space)
+        content = " ".join(doc.page_content.split())
+        # 2. Remove non-printable characters
+        content = re.sub(r'[^\x20-\x7E]', '', content)
+        # 3. Remove excessive dashes or underscores (often used for formatting)
+        content = re.sub(r'[-_]{3,}', ' ', content)
+        # 4. Remove "Page X" footers (approximate pattern)
+        content = re.sub(r'Page \d+', '', content, flags=re.IGNORECASE)
+        
+        doc.page_content = content.strip()
+
     print("Splitting text...")
-    text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+    text_splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
     texts = text_splitter.split_documents(documents)
 
     print("Creating embeddings...")

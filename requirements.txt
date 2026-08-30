@@ -1,7 +1,9 @@
 streamlit
 langchain
 langchain-community
+langchain-huggingface
 sentence-transformers
 faiss-cpu
 pypdf
 ollama
+google-genai

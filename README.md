@@ -1,38 +1,63 @@
-# Document-Grounded AI Chatbot
+# DocuMind - Intelligent Document Intelligence & RAG Assistant
 
-A human-like conversational AI that answers questions based on a single provided document.
+DocuMind is a production-grade document QA system that supports hybrid RAG (dense + sparse retrieval), CrossEncoder reranking, advanced document parsing via Docling, and a polished Next.js user interface. It works entirely locally to protect your data privacy.
 
-## 🚀 Setup & Installation
+## Features
+- **Next.js 14 Frontend**: Modern, responsive React application.
+- **FastAPI Backend**: High-performance async Python backend.
+- **Advanced RAG Pipeline**:
+  - **Parsing**: Uses `docling` to extract text from PDFs, DOCX, and more while preserving structure.
+  - **Hybrid Search**: Combines semantic embeddings (`BGE-small-en-v1.5`) and BM25 sparse vectors in **Qdrant**.
+  - **Reranking**: Uses `CrossEncoder` (`ms-marco`) to accurately sort relevant chunks.
+  - **Generation**: Powered by local LLMs via `Ollama` with strict citation formatting.
+- **Citations**: LLM responses explicitly link back to the source chunks.
 
-### 1. Prerequisites
-- **Python 3.8+**
-- **Ollama** installed and running.
-  - Install from [ollama.ai](https://ollama.ai/)
-  - Pull the Mistral model: `ollama pull mistral`
+## Prerequisites
+- Python 3.10+
+- Node.js 18+
+- [Ollama](https://ollama.com/) (running locally)
+- Docker (optional, but recommended for production Postgres/Qdrant)
 
-### 2. Install Dependencies
+## Quick Start
+
+### 1. Setup Backend
 ```bash
-pip install -r requirements.txt
+# Set up Python environment
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Install dependencies (requires network)
+pip install -r backend/requirements.txt
+
+# Create .env
+echo "DATABASE_URL=sqlite:///./documind.db" > backend/.env
+echo "QDRANT_URL=local" >> backend/.env
+echo "OLLAMA_URL=http://localhost:11434" >> backend/.env
+echo "LLM_MODEL=mistral" >> backend/.env
+
+# Pull the mistral model (if not already downloaded)
+ollama pull mistral
+
+# Start the FastAPI server
+cd backend
+uvicorn main:app --reload
 ```
 
-### 3. Prepare Your Data
-- Place your source document (PDF) in the `data/` directory.
-- Rename it to `source_document.pdf` (or update `ingest.py` accordingly).
-
-### 4. Ingest Data
-Process the document to create vector embeddings:
+### 2. Setup Frontend
 ```bash
-python ingest.py
-```
-This will create a `vector_store` index in the `embeddings/` folder.
-
-### 5. Run the Chatbot
-Start the Streamlit interface:
-```bash
-streamlit run app.py
+# In a new terminal tab
+cd frontend
+npm install
+npm run dev
 ```
 
-## 🧠 How it Works
-1.  **Ingestion**: `ingest.py` splits the PDF into chunks and saves them as FAISS vector embeddings.
-2.  **Retrieval**: `qa_engine.py` searches these embeddings for relevant content when you ask a question.
-3.  **Generation**: The Mistral model (via Ollama) generates a human-like answer using *only* the retrieved context.
+### 3. Usage
+1. Open `http://localhost:3000`
+2. Upload a PDF using the Sidebar
+3. Wait for the file to process (docling parsing + Qdrant embedding)
+4. Ask questions in the chat!
+
+## RAG Evaluation (Phase 5)
+To evaluate the RAG pipeline using Ragas:
+1. Create an evaluation dataset of QA pairs.
+2. Provide it to `ragas` along with your Qdrant context chunks to calculate Faithfulness and Answer Relevance metrics.
