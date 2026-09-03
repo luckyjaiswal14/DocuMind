@@ -1,0 +1,223 @@
+export type ProcessingStatus = 
+  | 'uploading' 
+  | 'extracting' 
+  | 'analyzing' 
+  | 'chunking' 
+  | 'embedding' 
+  | 'indexing' 
+  | 'ready' 
+  | 'failed';
+
+export type EvidenceStrength = 'strong' | 'limited' | 'insufficient';
+
+export type RetrievalScope = 'workspace' | 'selected' | 'document';
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  display_name?: string;
+  avatar_url?: string;
+  role?: string;
+  created_at?: string;
+}
+
+export interface AuthResponse {
+  user: UserProfile;
+  token?: string;
+  message?: string;
+}
+
+export interface Workspace {
+  id: string;
+  user_id?: string;
+  name: string;
+  description: string;
+  document_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentPage {
+  id: string;
+  document_id: string;
+  page_number: number;
+  content: string;
+  metadata?: Record<string, any>;
+  created_at?: string;
+}
+
+export interface DocumentChunk {
+  id: string;
+  document_id: string;
+  page_id?: string;
+  page_number: number;
+  chunk_index: number;
+  content: string;
+  token_count?: number;
+  embedding?: number[];
+  metadata: {
+    document_name: string;
+    section?: string;
+    heading?: string;
+    file_type?: string;
+  };
+  score?: number;
+  semanticScore?: number;
+  keywordScore?: number;
+}
+
+export interface DocumentItem {
+  id: string;
+  workspace_id: string;
+  user_id?: string;
+  name: string;
+  file_path?: string;
+  file_type: 'pdf' | 'docx' | 'txt' | 'md';
+  file_size: number;
+  page_count: number;
+  word_count: number;
+  chunk_count?: number;
+  processing_status: ProcessingStatus;
+  processing_error?: string | null;
+  created_at: string;
+  updated_at: string;
+  pages?: DocumentPage[];
+}
+
+export interface Citation {
+  id: string;
+  message_id?: string;
+  document_id: string;
+  document_name: string;
+  page_number: number;
+  chunk_id: string;
+  quoted_text: string;
+  relevance_score?: number;
+  confidence?: number;
+}
+
+export interface ClaimVerification {
+  claim: string;
+  isSupported: boolean;
+  citationId?: string;
+  documentName?: string;
+  pageNumber?: number;
+  quotedEvidence?: string;
+  contradictionNote?: string;
+}
+
+export interface NumericalCalculation {
+  expression: string;
+  calculatedResult: string;
+  sourceNumbers: string[];
+  originalEvidence: string;
+  documentName: string;
+  pageNumber: number;
+}
+
+export interface DocumentConflict {
+  topic: string;
+  documentA: string;
+  statementA: string;
+  pageA: number;
+  documentB: string;
+  statementB: string;
+  pageB: number;
+  summary: string;
+}
+
+export interface VerificationResult {
+  isGrounded: boolean;
+  evidenceStrength: EvidenceStrength;
+  claims: ClaimVerification[];
+  unsupportedClaims: string[];
+  calculations?: NumericalCalculation[];
+  conflicts?: DocumentConflict[];
+  explanation?: string;
+}
+
+export interface Message {
+  id: string;
+  conversation_id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  metadata?: Record<string, any>;
+  citations?: Citation[];
+  evidenceStrength?: EvidenceStrength;
+  verification?: VerificationResult;
+  calculations?: NumericalCalculation[];
+  conflicts?: DocumentConflict[];
+  isRefusal?: boolean;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  workspace_id: string;
+  user_id?: string;
+  title: string;
+  message_count?: number;
+  created_at: string;
+  updated_at: string;
+  messages?: Message[];
+}
+
+export interface DocumentInsight {
+  keyTopics: string[];
+  majorFindings: string[];
+  importantEntities: Array<{ name: string; type: string; mentionCount: number; pages: number[] }>;
+  importantDates: Array<{ date: string; context: string; documentName: string; pageNumber: number }>;
+  conclusions: string[];
+  notableMetrics: Array<{ label: string; value: string; context: string; documentName: string; pageNumber: number }>;
+}
+
+export interface DocumentSummary {
+  executiveSummary: string;
+  keyTakeaways: string[];
+  actionItems: string[];
+  structure: Array<{ heading: string; pageNumber: number; summary: string }>;
+  targetAudience?: string;
+}
+
+export interface DocumentComparison {
+  documentNames: string[];
+  coreThemes: string[];
+  similarities: Array<{ topic: string; details: string; citations: string[] }>;
+  differences: Array<{ topic: string; details: string; citations: string[] }>;
+  methodologyComparison: Array<{ aspect: string; docA: string; docB: string }>;
+  synthesis: string;
+}
+
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctAnswerIndex: number;
+  explanation: string;
+  sourceCitation: {
+    documentName: string;
+    pageNumber: number;
+    excerpt: string;
+  };
+}
+
+export interface EntityExtractionResult {
+  entities: Array<{
+    name: string;
+    category: 'Person' | 'Organization' | 'Financial' | 'Date' | 'Requirement' | 'Term' | 'Metric';
+    context: string;
+    pageNumber: number;
+    documentName: string;
+  }>;
+}
+
+export interface RAGSearchOptions {
+  workspaceId: string;
+  query: string;
+  documentIds?: string[];
+  strictMode?: boolean;
+  topK?: number;
+  semanticWeight?: number;
+  keywordWeight?: number;
+  conversationHistory?: Array<{ role: string; content: string }>;
+}

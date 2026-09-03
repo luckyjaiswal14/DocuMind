@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>DocuMind — Grounded Document Intelligence</title>
+    <meta name="description" content="Understand your documents with grounded AI. Upload, search, analyze, compare, and summarize with verifiable source citations." />
+    <meta property="og:title" content="DocuMind — Grounded Document Intelligence" />
+    <meta property="og:description" content="Understand your documents with grounded AI. Upload, search, analyze, compare, and summarize with verifiable source citations." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>
+      // Gracefully mock Vite WebSocket HMR and suppress sandbox disconnection errors
+      (function() {
+        var OrigWebSocket = window.WebSocket;
+        if (OrigWebSocket) {
+          window.WebSocket = function(url, protocols) {
+            var urlStr = String(url || '');
+            var protoStr = String(protocols || '');
+            if (protoStr.includes('vite-hmr') || urlStr.includes('hmr') || urlStr.includes('24678') || urlStr.includes('3000')) {
+              var mockWs = {
+                readyState: 1, // OPEN
+                url: urlStr,
+                protocol: 'vite-hmr',
+                bufferedAmount: 0,
+                extensions: '',
+                binaryType: 'blob',
+                send: function() {},
+                close: function() {},
+                addEventListener: function(evt, handler) {
+                  if (evt === 'open') {
+                    setTimeout(function() {
+                      try { handler({ type: 'open', target: mockWs }); } catch (e) {}
+                    }, 20);
+                  }
+                },
+                removeEventListener: function() {},
+                dispatchEvent: function() { return true; },
+                onopen: null,
+                onclose: null,
+                onerror: null,
+                onmessage: null,
+              };
+              setTimeout(function() {
+                if (typeof mockWs.onopen === 'function') {
+                  try { mockWs.onopen({ type: 'open', target: mockWs }); } catch (e) {}
+                }
+              }, 20);
+              return mockWs;
+            }
+            return new OrigWebSocket(url, protocols);
+          };
+          window.WebSocket.prototype = OrigWebSocket.prototype;
+          window.WebSocket.CONNECTING = 0;
+          window.WebSocket.OPEN = 1;
+          window.WebSocket.CLOSING = 2;
+          window.WebSocket.CLOSED = 3;
+        }
+
+        function isHmrError(args) {
+          for (var i = 0; i < args.length; i++) {
+            var a = args[i];
+            if (!a) continue;
+            var str = (a.message || a.stack || a.description || String(a)).toLowerCase();
+            if (str.includes('websocket') || str.includes('vite') || str.includes('closed without opened') || str.includes('failed to connect')) {
+              return true;
+            }
+          }
+          return false;
+        }
+
+        var origError = console.error;
+        console.error = function() {
+          if (isHmrError(arguments)) return;
+          return origError.apply(console, arguments);
+        };
+        var origWarn = console.warn;
+        console.warn = function() {
+          if (isHmrError(arguments)) return;
+          return origWarn.apply(console, arguments);
+        };
+
+        window.addEventListener('unhandledrejection', function(event) {
+          var reason = event && event.reason;
+          var str = (reason && (reason.message || reason.stack || String(reason))) || '';
+          if (str.toLowerCase().includes('websocket') || str.toLowerCase().includes('vite') || str.toLowerCase().includes('closed without opened')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }, true);
+
+        window.addEventListener('error', function(event) {
+          var msg = (event && (event.message || (event.error && event.error.message))) || '';
+          if (String(msg).toLowerCase().includes('websocket') || String(msg).toLowerCase().includes('vite') || String(msg).toLowerCase().includes('closed without opened')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        }, true);
+      })();
+    </script>
+  </head>
+  <body class="bg-[#050505] text-white font-sans antialiased selection:bg-[#F27D26] selection:text-black min-h-screen">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

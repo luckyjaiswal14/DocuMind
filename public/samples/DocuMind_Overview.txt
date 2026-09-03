@@ -1,0 +1,1 @@
+DocuMind is an enterprise grounded document intelligence platform. It uses semantic search and generative AI to retrieve facts strictly from uploaded documents, preventing hallucinations.
