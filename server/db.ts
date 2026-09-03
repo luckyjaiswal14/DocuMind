@@ -140,23 +140,27 @@ export class DocuMindStore {
     const { data: { user } } = await sb.auth.getUser(token);
     if (!user) throw new Error('Not authenticated');
 
-    const statusMap: any = {
-      'ready': 'ready', 'failed': 'failed', 'uploading': 'uploading',
-      'extracting': 'extracting', 'analyzing': 'analyzing',
-      'chunking': 'chunking', 'embedding': 'embedding', 'indexing': 'indexing'
-    };
+    let mime = 'text/plain';
+    if (doc.file_type === 'pdf') mime = 'application/pdf';
+    else if (doc.file_type === 'docx') mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    else if (doc.file_type === 'md') mime = 'text/markdown';
+
+    let dbStatus = 'PROCESSING';
+    if (doc.processing_status === 'failed') dbStatus = 'FAILED';
+    else if (doc.processing_status === 'uploading') dbStatus = 'UPLOADING';
+    else if (doc.processing_status === 'ready') dbStatus = 'READY';
 
     const { error } = await sb.from('documents').upsert([{
       id: doc.id,
       workspace_id: doc.workspace_id,
       user_id: user.id,
-      name: doc.name,
-      file_type: doc.file_type,
-      file_size: doc.file_size,
-      page_count: doc.page_count,
-      word_count: doc.word_count,
-      processing_status: statusMap[doc.processing_status] || 'processing',
-      processing_error: doc.processing_error
+      filename: doc.name,
+      storage_path: `documents/${doc.id}/${doc.name}`,
+      mime_type: mime,
+      file_size: doc.file_size || 1024,
+      page_count: doc.page_count || 1,
+      status: dbStatus,
+      error_message: doc.processing_error || null
     }]);
     if (error) throw error;
   }
@@ -164,7 +168,12 @@ export class DocuMindStore {
   async updateDocumentStatus(docId: string, status: string, errorMsg?: string, token?: string): Promise<void> {
     const sb = getAuthenticatedSupabase(token);
     if (!sb) return;
-    await sb.from('documents').update({ processing_status: status, processing_error: errorMsg || null }).eq('id', docId);
+    let dbStatus = 'PROCESSING';
+    if (status === 'failed') dbStatus = 'FAILED';
+    else if (status === 'uploading') dbStatus = 'UPLOADING';
+    else if (status === 'ready') dbStatus = 'READY';
+
+    await sb.from('documents').update({ status: dbStatus, error_message: errorMsg || null }).eq('id', docId);
   }
 
   async getPages(documentId: string, token: string): Promise<DocumentPage[]> {
@@ -214,7 +223,7 @@ export class DocuMindStore {
     const { error } = await sb.from('document_chunks').upsert(chunks.map(c => ({
       id: c.id,
       document_id: docId,
-      page_number: c.page_number,
+      
       chunk_index: c.chunk_index,
       content: c.content,
       embedding: c.embedding || null,
