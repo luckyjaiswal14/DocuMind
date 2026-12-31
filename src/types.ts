@@ -54,6 +54,13 @@ export interface DocumentChunk {
 }
 
 export interface DocumentItem {
+  record_id?: string;
+  revision?: number;
+  effective_on?: string;
+  ends_on?: string|null;
+  collection?: string;
+  content_sha256?:string;
+  parser_version?:string;
   id: string;
   workspace_id: string;
   workspace_name?: string;
@@ -136,6 +143,8 @@ export interface VerificationResult {
 }
 
 export interface Message {
+  selectionModel?:string;
+  query?:string;
   id: string;
   conversation_id: string;
   role: 'user' | 'assistant' | 'system';
@@ -242,6 +251,7 @@ export interface ActivityItem {
 }
 
 export interface SearchHit {
+  citation?:Citation;
   document_id: string;
   document_name: string;
   page_number: number;

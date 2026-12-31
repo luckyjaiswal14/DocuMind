@@ -6,6 +6,7 @@ import { formatBytes, formatDate } from '../../lib/utils';
 import { StatusBadge } from '../ui/StatusBadge';
 
 interface Props {
+  canManage?:boolean;
   title: string;
   description: string;
   documents: DocumentItem[];
@@ -55,9 +56,9 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
             <h1 className="text-2xl font-semibold tracking-tight">{p.title}</h1>
             <p className="text-sm text-muted mt-1">{p.description}</p>
           </div>
-          <button onClick={p.onUpload} className="self-start flex items-center gap-2 rounded-lg bg-accent hover:bg-accent-strong text-black text-sm font-medium px-4 py-2">
+          {p.canManage!==false&&<button onClick={p.onUpload} className="self-start flex items-center gap-2 rounded-lg bg-accent hover:bg-accent-strong text-black text-sm font-medium px-4 py-2">
             <Upload className="w-4 h-4" /> Upload
-          </button>
+          </button>}
         </div>
 
         {!p.recent && (
@@ -83,8 +84,8 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
           <div className="rounded-2xl border border-dashed border-white/15 bg-raised/50 p-12 text-center">
             <FileText className="w-8 h-8 mx-auto text-white/25" />
             <h2 className="mt-3 font-medium">{p.documents.length === 0 ? 'No documents in this workspace' : 'No documents match your filters'}</h2>
-            <p className="text-sm text-muted mt-1">{p.documents.length === 0 ? 'Upload a PDF, DOCX, TXT or Markdown file to begin.' : 'Try clearing a filter.'}</p>
-            {p.documents.length === 0 && (
+            <p className="text-sm text-muted mt-1">{p.documents.length === 0 ? 'The admin can add a searchable PDF or UTF-8 TXT.' : 'Try clearing a filter.'}</p>
+            {p.canManage!==false && p.documents.length === 0 && (
               <button onClick={p.onUpload} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent hover:bg-accent-strong text-black text-sm font-medium px-4 py-2"><Upload className="w-4 h-4" /> Upload a document</button>
             )}
           </div>
@@ -122,14 +123,14 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
                     <button disabled={!ready} onClick={() => p.onQuiz(d)} className="inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5"><HelpCircle className="w-3.5 h-3.5" /> Quiz</button>
                     <span className="flex-1" />
                     <button onClick={() => p.onDownload(d)} title="Download original" aria-label={`Download ${d.name}`} className="p-1.5 rounded-md text-muted hover:text-white hover:bg-white/10"><Download className="w-4 h-4" /></button>
-                    {confirm === d.id ? (
+                    {p.canManage!==false && (confirm === d.id ? (
                       <span className="inline-flex items-center gap-1.5">
                         <button onClick={() => { p.onDelete(d.id); setConfirm(null); }} className="px-2 py-1 rounded bg-danger text-black font-medium">Delete</button>
                         <button onClick={() => setConfirm(null)} className="px-2 py-1 rounded bg-white/10">Cancel</button>
                       </span>
                     ) : (
                       <button onClick={() => setConfirm(d.id)} title="Delete" aria-label={`Delete ${d.name}`} className="p-1.5 rounded-md text-muted hover:text-danger hover:bg-white/10"><Trash2 className="w-4 h-4" /></button>
-                    )}
+                    ))}
                   </div>
                 </li>
               );

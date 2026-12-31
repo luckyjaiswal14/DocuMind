@@ -1,3 +1,4 @@
+import { Controls } from './Controls';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from './auth/AuthProvider';
@@ -22,6 +23,7 @@ import { api } from './services/api';
 import type { Conversation, DocumentItem, Workspace } from './types';
 
 const TAB_LABEL: Record<ActiveTab, string> = {
+  controls:'Evidence & review',
   dashboard: 'Dashboard',
   documents: 'All documents',
   recent: 'Recent documents',
@@ -91,7 +93,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
   const loadDocuments = useCallback(async (wsId: string) => {
     try {
-      setDocuments(await api.getDocuments(wsId));
+      const list=await api.getDocuments(wsId);if(currentWorkspaceIdRef.current===wsId)setDocuments(list);
     } catch (e: any) {
       flash(e?.message || 'Could not refresh documents.');
     }
@@ -99,7 +101,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
   const loadConversations = useCallback(async (wsId: string) => {
     try {
-      setConversations(await api.getConversations(wsId));
+      const list=await api.getConversations(wsId);if(currentWorkspaceIdRef.current===wsId)setConversations(list);
     } catch {
       /* non-fatal: sidebar list simply stays as is */
     }
@@ -133,6 +135,24 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
     loadDocuments(currentWorkspace.id);
     loadConversations(currentWorkspace.id);
   }, [currentWorkspace?.id, loadDocuments, loadConversations]);
+
+  // Discard previously rendered content if a workspace grant or source disappears.
+  useEffect(()=>{
+    if(!currentWorkspace)return
+    let alive=true
+    const sync=async()=>{
+      try{
+        const [list,docs]=await Promise.all([api.getWorkspaces(),api.getDocuments(currentWorkspace.id)])
+        if(!alive)return
+        if(!list.some(w=>w.id===currentWorkspace.id)||documents.some(d=>d.processing_status==='ready'&&!docs.some(row=>row.id===d.id))){
+          window.location.reload()
+        }
+      }catch{ /* The next authorized request must still pass RLS. */ }
+    }
+    const handle=setInterval(sync,30000)
+    window.addEventListener('focus',sync)
+    return ()=>{alive=false;clearInterval(handle);window.removeEventListener('focus',sync)}
+  },[currentWorkspace?.id,documents])
 
   // Real status polling: refetch while anything is processing.
   const anyBusy = documents.some(isBusy);
@@ -174,7 +194,8 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
   // ---------------------------------------------------------------- actions
   const selectWorkspace = (ws: Workspace) => {
-    setCurrentWorkspace(ws);
+    setModalDoc(null);setModalType(null);setCompareOpen(false);setSearchQuery('');
+    setDocuments([]);setConversations([]);setCurrentWorkspace(ws);
     setActiveConversationId(null);
     setReaderDoc(null);
   };
@@ -308,7 +329,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <div className="h-full flex bg-ink text-white overflow-hidden">
-      <Sidebar
+      <Sidebar userId={user?.id}
         activeTab={tab}
         onTabChange={setTab}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -336,22 +357,23 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
           crumbs={crumbs}
           user={user}
           onMenu={() => setMobileOpen(true)}
-          onUpload={() => setUploadOpen(true)}
+          onUpload={() => currentWorkspace?.user_id===user?.id ? setUploadOpen(true) : flash('Only the workspace admin can upload files.')}
           onSearch={(q) => {
             setSearchQuery(q);
             setTab('search');
           }}
           onOpenSettings={() => setSettingsOpen(true)}
           onSignOut={onSignOut}
-          canUpload={!!currentWorkspace}
+          canUpload={!!currentWorkspace && currentWorkspace.user_id===user?.id}
         />
 
         <main className="flex-1 min-h-0 flex overflow-hidden">
+          {tab==='controls' && currentWorkspace && <Controls key={currentWorkspace.id} workspace={currentWorkspace} userId={user!.id} refresh={()=>{loadDocuments(currentWorkspace.id);loadConversations(currentWorkspace.id);setActiveConversationId(null);setReaderDoc(null);bump()}}/>}
           {tab === 'dashboard' && (
             <DashboardHome
               user={user}
               refreshKey={refreshKey}
-              onUpload={() => setUploadOpen(true)}
+              onUpload={() => currentWorkspace?.user_id===user?.id ? setUploadOpen(true) : flash('Only the workspace admin can upload files.')}
               onCreateWorkspace={() => setNewWsOpen(true)}
               onAskAI={newConversation}
               onOpenDocument={(d) => {
@@ -372,12 +394,12 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
           )}
 
           {(tab === 'documents' || tab === 'recent') && (
-            <DocumentLibraryView
+            <DocumentLibraryView canManage={currentWorkspace?.user_id===user?.id}
               title={tab === 'documents' ? 'All documents' : 'Recent documents'}
               description={tab === 'documents' ? `Everything in ${currentWorkspace?.name ?? 'this workspace'}.` : 'Your most recently active documents in this workspace.'}
               recent={tab === 'recent'}
               documents={documents}
-              onUpload={() => setUploadOpen(true)}
+              onUpload={() => currentWorkspace?.user_id===user?.id ? setUploadOpen(true) : flash('Only the workspace admin can upload files.')}
               onOpen={openDoc}
               onChat={openDoc}
               onDelete={deleteDocument}
@@ -391,11 +413,11 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
           )}
 
           {tab === 'chat' && (
-            <WorkspaceView
+            <WorkspaceView key={currentWorkspace?.id}
               workspace={currentWorkspace}
               documents={readyDocs}
               initialSelectedDoc={readerDoc}
-              onUploadClick={() => setUploadOpen(true)}
+              onUploadClick={() => currentWorkspace?.user_id===user?.id ? setUploadOpen(true) : flash('Only the workspace admin can upload files.')}
               onRefreshDocuments={() => currentWorkspace && loadDocuments(currentWorkspace.id)}
               onDeleteDocument={deleteDocument}
               onOpenSummarizeModal={(d) => openTool(d, 'summary')}
@@ -417,12 +439,12 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
               onExtract={(d) => openTool(d, 'extract')}
               onQuiz={(d) => openTool(d, 'quiz')}
               onCompare={() => setCompareOpen(true)}
-              onUpload={() => setUploadOpen(true)}
+              onUpload={() => currentWorkspace?.user_id===user?.id ? setUploadOpen(true) : flash('Only the workspace admin can upload files.')}
             />
           )}
 
           {tab === 'search' && (
-            <SearchView
+            <SearchView key={currentWorkspace?.id}
               workspace={currentWorkspace}
               documents={documents}
               initialQuery={searchQuery}

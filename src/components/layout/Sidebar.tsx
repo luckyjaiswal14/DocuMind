@@ -21,9 +21,10 @@ import {
 import type { Conversation, Workspace } from '../../types';
 import { cn } from '../../lib/utils';
 
-export type ActiveTab = 'dashboard' | 'documents' | 'recent' | 'chat' | 'insights' | 'search';
+export type ActiveTab = 'dashboard' | 'documents' | 'recent' | 'chat' | 'insights' | 'search' | 'controls';
 
 interface SidebarProps {
+  userId?:string;
   activeTab: ActiveTab;
   onTabChange: (tab: ActiveTab) => void;
   onOpenSettings: () => void;
@@ -54,6 +55,7 @@ const NAV: Array<{ id: ActiveTab; label: string; icon: React.ElementType }> = [
   { id: 'documents', label: 'All documents', icon: Files },
   { id: 'recent', label: 'Recent documents', icon: Clock },
   { id: 'chat', label: 'AI chat', icon: MessageSquare },
+  { id: 'controls', label: 'Evidence & review', icon: Check },
   { id: 'insights', label: 'Insights', icon: Lightbulb },
   { id: 'search', label: 'Search', icon: Search },
 ];
@@ -172,8 +174,8 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
                         <span className="truncate">{ws.name}</span>
                         <span className="ml-auto text-[11px] text-muted font-mono">{ws.document_count}</span>
                       </button>
-                      <button onClick={() => { setRenamingWs(ws.id); setWsDraft(ws.name); }} title="Rename workspace" aria-label={`Rename ${ws.name}`} className="p-1.5 text-muted hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100"><Pencil className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => setConfirmDelete(ws.id)} title="Delete workspace" aria-label={`Delete ${ws.name}`} className="p-1.5 text-muted hover:text-danger opacity-0 group-hover:opacity-100 focus:opacity-100"><Trash2 className="w-3.5 h-3.5" /></button>
+                      {ws.user_id===p.userId&&<> <button onClick={() => { setRenamingWs(ws.id); setWsDraft(ws.name); }} title="Rename workspace" aria-label={`Rename ${ws.name}`} className="p-1.5 text-muted hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100"><Pencil className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => setConfirmDelete(ws.id)} title="Delete workspace" aria-label={`Delete ${ws.name}`} className="p-1.5 text-muted hover:text-danger opacity-0 group-hover:opacity-100 focus:opacity-100"><Trash2 className="w-3.5 h-3.5" /></button></>}
                     </>
                   )}
                 </div>

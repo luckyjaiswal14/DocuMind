@@ -31,7 +31,7 @@ console.log('\nDocuMind environment check\n');
 if (!viteUrl) fail('VITE_SUPABASE_URL is missing (the browser needs it)'); else ok('VITE_SUPABASE_URL set');
 if (!viteAnon) fail('VITE_SUPABASE_ANON_KEY is missing (the browser needs it)'); else ok('VITE_SUPABASE_ANON_KEY set');
 if (!gem) fail('GEMINI_API_KEY is missing'); else ok('GEMINI_API_KEY set');
-if (url && !/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)\/?$/i.test(url)) fail(`Supabase URL looks wrong: "${url}" (expected https://<project-ref>.supabase.co)`);
+if (url && !/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)\/?$/i.test(url)) fail(`Supabase URL looks wrong (expected https://<project-ref>.supabase.co)`);
 if (anon && !/^eyJ|^sb_publishable_/.test(anon)) fail('Supabase anon key does not look like a JWT (eyJ…) or sb_publishable_… key');
 if (anon && /service_role/.test(Buffer.from(anon.split('.')[1] || '', 'base64').toString())) fail('That is the SERVICE-ROLE key. Use the anon/public key instead; never expose the service-role key.');
 if (get('VITE_GEMINI_API_KEY')) fail('VITE_GEMINI_API_KEY is set: that would ship your Gemini key to the browser. Remove it.');
@@ -51,7 +51,7 @@ if (url && anon) {
   } catch (e) { fail(`Cannot reach Supabase: ${e.message}`); }
   try {
     const r = await fetch(`${url.replace(/\/$/, '')}/rest/v1/analysis_runs?select=id&limit=1`, { headers: { apikey: anon, Authorization: `Bearer ${anon}` }, signal: timeout(10000) });
-    if (r.status === 404 || (await r.clone().text()).includes('PGRST205')) fail('Database tables not found. Run BOTH migrations in supabase/migrations/ in order.');
+    if (r.status === 404 || (await r.clone().text()).includes('PGRST205')) fail('Database tables not found. Run the migrations in supabase/migrations/ in order.');
     else ok('Database schema present (v2 table analysis_runs found)');
   } catch (e) { fail(`Schema check failed: ${e.message}`); }
 }

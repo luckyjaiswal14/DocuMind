@@ -47,11 +47,11 @@ export const AuthScreen: React.FC = () => {
         <div className="max-w-md space-y-6">
           <h1 className="text-4xl font-semibold tracking-tight leading-tight">Your documents. Understood.</h1>
           <p className="text-muted leading-relaxed">
-            Upload PDFs, Word files and notes. Ask questions and get answers that point to the exact page they came from.
+            Upload searchable PDFs and UTF-8 text files. Ask questions and get answers that point to the exact page they came from.
           </p>
           <ul className="space-y-3 text-sm text-white/70">
-            <li className="flex gap-3"><Quote className="w-4 h-4 mt-0.5 text-accent shrink-0" /> Every claim links to a source passage you can open and read.</li>
-            <li className="flex gap-3"><ShieldCheck className="w-4 h-4 mt-0.5 text-accent shrink-0" /> Your files are private to your account, enforced by the database.</li>
+            <li className="flex gap-3"><Quote className="w-4 h-4 mt-0.5 text-accent shrink-0" /> Open cited passages to check the exact wording.</li>
+            <li className="flex gap-3"><ShieldCheck className="w-4 h-4 mt-0.5 text-accent shrink-0" /> Workspace members can read shared sources. Owners manage access.</li>
           </ul>
         </div>
         <p className="text-xs text-white/30">Answers are verified heuristically and can still be wrong. Check important claims against the source.</p>
@@ -129,8 +129,7 @@ export const ConfigMissingScreen: React.FC = () => (
       <h1 className="text-xl font-semibold">Supabase is not configured</h1>
       <p className="text-sm text-muted leading-relaxed">
         DocuMind needs a Supabase project for sign-in, storage and search. Set <code className="font-mono text-accent">VITE_SUPABASE_URL</code> and{' '}
-        <code className="font-mono text-accent">VITE_SUPABASE_ANON_KEY</code> (and the server-side <code className="font-mono text-accent">SUPABASE_URL</code>,{' '}
-        <code className="font-mono text-accent">SUPABASE_ANON_KEY</code>, <code className="font-mono text-accent">GEMINI_API_KEY</code>), then rebuild.
+        <code className="font-mono text-accent">VITE_SUPABASE_ANON_KEY</code> and server-side <code className="font-mono text-accent">GEMINI_API_KEY</code>, then rebuild.
       </p>
       <p className="text-sm text-muted">See <code className="font-mono">.env.example</code> and <code className="font-mono">docs/DEPLOYMENT.md</code>.</p>
     </div>

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import {DocumentReader} from '../workspace/DocumentReader';
+import React, { useEffect, useState,useRef } from 'react';
 import { Loader2, Search } from 'lucide-react';
 import type { DocumentItem, SearchHit, Workspace } from '../../types';
 import { api } from '../../services/api';
@@ -12,6 +13,9 @@ interface Props {
 
 /** Passage-level hybrid search (vector + keyword) with no LLM call: fast, cheap, and verifiable. */
 export const SearchView: React.FC<Props> = ({ workspace, documents, initialQuery, onOpenResult }) => {
+  const [scope,setScope]=useState('')
+  const [source,select]=useState<SearchHit>()
+  const reader=useRef<HTMLDialogElement>(null)
   const [q, setQ] = useState(initialQuery);
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,7 +26,7 @@ export const SearchView: React.FC<Props> = ({ workspace, documents, initialQuery
     setBusy(true);
     setError(null);
     try {
-      setHits(await api.search(workspace.id, query.trim()));
+      setHits(await api.search(workspace.id, query.trim(),scope));
     } catch (e: any) {
       setError(e?.message || 'Search failed.');
     } finally {
@@ -43,6 +47,10 @@ export const SearchView: React.FC<Props> = ({ workspace, documents, initialQuery
           <h1 className="text-2xl font-semibold tracking-tight">Search</h1>
           <p className="text-sm text-muted mt-1">Find passages across {workspace?.name || 'your workspace'} by meaning and by keyword.</p>
         </div>
+        <select aria-label="Search scope" className="bg-raised rounded-md p-2 max-w-full" value={scope} onChange={e=>{setScope(e.target.value);setHits(null)}}>
+        <option value="">All ready versions</option>{documents.filter(d=>d.processing_status==='ready').map(d=><option value={d.id} key={d.id}>{d.name} · v{d.revision} · {d.collection}</option>)}</select>
+        <dialog ref={reader} onClose={()=>select(undefined)} className="m-auto w-[94vw] max-w-4xl h-[92dvh] overflow-hidden bg-surface text-white"><button className="p-2" onClick={()=>reader.current?.close()}>Close source</button><div className="h-[calc(100%-44px)]">
+        {source&&<DocumentReader document={documents.find(d=>d.id===source.document_id)??null} initialPage={source.page_number} citation={source.citation}/>}</div></dialog>
         <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="relative" role="search">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="What are you looking for?" aria-label="Search query" className="w-full bg-raised border border-white/10 rounded-xl pl-10 pr-24 py-3 text-sm placeholder-white/30 focus:outline-none focus:border-accent" />
@@ -57,7 +65,7 @@ export const SearchView: React.FC<Props> = ({ workspace, documents, initialQuery
             const doc = documents.find((d) => d.id === h.document_id);
             return (
               <li key={`${h.document_id}-${h.page_number}-${i}`}>
-                <button disabled={!doc} onClick={() => doc && onOpenResult(doc, h.page_number, h.snippet)} className="w-full text-left rounded-xl border border-white/10 bg-raised hover:bg-raised-2 hover:border-white/20 p-4 transition-colors">
+                <button disabled={!doc} onClick={() => {select(h);reader.current?.showModal()}} className="w-full text-left rounded-xl border border-white/10 bg-raised hover:bg-raised-2 hover:border-white/20 p-4 transition-colors">
                   <div className="flex items-center justify-between gap-3 text-xs">
                     <span className="text-accent font-medium truncate">{h.document_name}</span>
                     <span className="text-muted font-mono shrink-0">p.{h.page_number}</span>

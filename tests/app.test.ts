@@ -47,6 +47,15 @@ describe('API', () => {
     ['GET', '/api/dashboard'],
     ['POST', '/api/diagnostics'],
     ['POST', '/api/summarize'],
+    ['GET','/api/controls/id'],
+    ['POST','/api/controls/id/members'],
+    ['POST','/api/controls/id/runs'],
+    ['GET','/api/controls/id/evaluate'],
+    ['POST','/api/documents/id/lifecycle'],
+    ['POST','/api/messages/id/submit'],
+    ['GET','/api/runs/id'],
+    ['POST','/api/runs/id/reviews'],
+    ['GET','/api/runs/id/export'],
   ])('%s %s requires authentication', async (method, path) => {
     const res = await call(path, { method, body: method === 'POST' ? '{}' : undefined }, '');
     expect(res.status).toBe(401);

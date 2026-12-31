@@ -9,3 +9,4 @@ server.log
 test-pipeline.cjs
 .DS_Store
 coverage
+.test-build

@@ -11,10 +11,10 @@ Time needed: about 20 minutes. You need a Supabase project, a Google AI (Gemini)
    (Project Settings → API). You do **not** need the service-role key; do not add it anywhere.
 2. Apply the migrations **in order**. Either:
    - SQL Editor → paste and run `supabase/migrations/20260902_init_documind_schema.sql`, then
-     `supabase/migrations/20261213_documind_v2_vercel.sql`, then `supabase/migrations/20261231_provenance.sql`; or
+     `supabase/migrations/20261213_documind_v2_vercel.sql`, then `supabase/migrations/20261231_provenance.sql`, then `supabase/migrations/20270101_controls.sql`; or
    - `supabase link --project-ref <ref> && supabase db push` (Supabase CLI).
 
-   The migration files are safe to re-run. Required extensions (`vector`, `pg_trgm`) are enabled by the first file.
+   Apply each migration once in order. Reapplying older policies after the controls migration can undo access restrictions. Required extensions (`vector`, `pg_trgm`) are enabled by the first file.
 3. Authentication → Providers → Email: enabled. For a quick start you may turn off "Confirm email"; otherwise new
    users must click the link in the confirmation email.
 4. Authentication → URL Configuration: set **Site URL** to your Vercel URL (add `http://localhost:3000` under
@@ -22,7 +22,7 @@ Time needed: about 20 minutes. You need a Supabase project, a Google AI (Gemini)
 5. Storage: the migration creates a **private** bucket named `documents`. Confirm it exists and is not public.
 
 > **If you already ran an older, differently shaped schema** (the previous `db.ts` read columns such as `filename`
-> and `status`), the migrations will not reconcile it. Use a fresh Supabase project, or drop the old tables first.
+> and `status`), the migrations will not reconcile it. Use a fresh Supabase project.
 > DocuMind v2 does not read legacy data.
 
 ## 2. Gemini
@@ -78,7 +78,7 @@ Run these after the first deploy, in this order:
 - [ ] `GET https://<your-app>/api/health` returns `{"status":"ok","geminiConfigured":true,"supabaseConfigured":true,…}`
 - [ ] The app shows the sign-in screen (not the "Supabase is not configured" screen). Create an account and sign in.
 - [ ] A first workspace is created automatically; the dashboard shows zeros and an upload prompt.
-- [ ] Upload a small PDF and a DOCX. The status moves Uploading → Extracting → Indexing n% → Ready, and survives a
+- [ ] Upload a searchable PDF and a UTF-8 TXT. The status moves Uploading → Extracting → Indexing n% → Ready, and survives a
       page refresh.
 - [ ] Upload a file larger than 5 MB (proves the direct-to-storage path).
 - [ ] Ask a question whose answer is in the document: the answer cites `[Doc · p.N]` and clicking a source opens that
@@ -94,7 +94,7 @@ Run these after the first deploy, in this order:
 | "Supabase is not configured" screen | `VITE_SUPABASE_*` missing at **build** time; set and redeploy. |
 | Every API call returns 401 | `SUPABASE_URL`/`SUPABASE_ANON_KEY` (non-`VITE_`) missing, or the project URL/key do not match. |
 | 503 "GEMINI_API_KEY is not configured" | Key missing for that environment (Production vs Preview). |
-| Upload stuck on "Uploading" then fails | Bucket `documents` missing, or migration v2 storage policies not applied. |
+| Upload stuck on "Uploading" then fails | Bucket `documents` missing, or migration latest storage policies not applied. |
 | Document fails with an embedding error | Model name unavailable (set `GEMINI_EMBEDDING_MODEL`), quota, or dimension mismatch (must be 768). |
 | Document fails with "No extractable text" | Empty or image-only PDF that OCR could not read; try a text-based file. |
 | Search returns nothing for a document | It is not `ready` yet; only fully indexed documents are searchable. |

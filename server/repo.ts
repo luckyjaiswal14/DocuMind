@@ -26,6 +26,8 @@ function toDocument(row: any): DocumentItem {
     id: row.id,
     workspace_id: row.workspace_id,
     workspace_name: row.workspaces?.name,
+    record_id:row.record_id, revision:row.revision, effective_on:row.effective_on,ends_on:row.ends_on,
+    collection:row.collection,content_sha256:row.content_sha256,parser_version:row.parser_version,
     user_id: row.user_id,
     name: row.name,
     file_path: row.file_path ?? undefined,
@@ -147,6 +149,9 @@ export class Repo {
     file_type: DocumentItem['file_type'];
     file_size: number;
     file_path: string;
+    effective_on:string;
+    record_id:string;
+    collection:string;
   }): Promise<DocumentItem> {
     const { data, error } = await this.db
       .from('documents')
@@ -417,13 +422,14 @@ export class Repo {
 
   // ---------------------------------------------------------- analysis cache
   async saveAnalysis(kind: string, workspaceId: string, documentIds: string[], result: unknown): Promise<void> {
-    await this.db.from('analysis_runs').insert({
+    const {error}=await this.db.from('analysis_runs').insert({
       user_id: this.userId,
       workspace_id: workspaceId,
       document_ids: documentIds,
       kind,
       result,
     });
+    if(error) throw new HttpError(409,"Analysis unavailable. Recheck source access.");
   }
 
   async getCachedAnalysis(kind: string, documentIds: string[], newerThan: string): Promise<unknown | null> {

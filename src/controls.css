@@ -1,0 +1,207 @@
+.controls {
+  width: 100%;
+  overflow: auto;
+  padding: clamp(16px, 3vw, 44px);
+  background: var(--base);
+  color: var(--fg);
+  color-scheme: light;
+  overflow-wrap: anywhere;
+}
+[data-mode='Dark'] .controls {
+  color-scheme: dark;
+}
+.controls h1 {
+  font-size: clamp(23px, 3vw, 36px);
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.controls h2 {
+  font-size: 19px;
+  font-weight: 600;
+}
+.controls small,
+.controls p {
+  color: var(--dim);
+  margin: 8px 0 16px;
+}
+.controls fieldset {
+  min-width: 0;
+}
+.controls nav,
+.controls .controlbar,
+.controls form,
+.controls .grouping,
+.controls .queue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  margin: 14px 0;
+}
+.controls .controlbar {
+  justify-content: space-between;
+  align-items: center;
+}
+.controls article,
+.controls form {
+  padding: 20px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  border-radius: 14px;
+  margin: 14px 0;
+}
+.controls label {
+  display: grid;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 13px;
+  max-width: 100%;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.controls :is(input, select, button) {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--edge);
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 14px;
+}
+.controls button {
+  cursor: pointer;
+  text-align: left;
+  margin: 2px;
+}
+.controls button:hover,
+.controls [aria-pressed='true'] {
+  background: var(--lav);
+  color: var(--purple);
+}
+.controls button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.controls .versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+.controls dialog {
+  width: min(920px, 96vw);
+  height: 92dvh;
+  margin: auto;
+  overflow: hidden;
+  background: #15151a;
+  color: white;
+  border-radius: 16px;
+}
+.controls dialog > div {
+  height: calc(100% - 50px);
+}
+.controls dialog::backdrop {
+  background: #10101bc4;
+}
+
+.private {
+  --color-ink: var(--base);
+  --color-surface: var(--panel);
+  --color-raised: color-mix(in srgb, var(--panel) 94%, var(--fg));
+  --color-raised-2: color-mix(in srgb, var(--panel) 90%, var(--fg));
+  --color-muted: var(--dim);
+  background: var(--base);
+  color: var(--fg);
+}
+.private [class*='bg-[#0'] {
+  background-color: var(--base);
+}
+.private [class*='bg-[#1'] {
+  background-color: var(--panel);
+}
+.private [class~='bg-[#F27D26]'],
+.private [class~='bg-accent'] {
+  background-color: var(--purple);
+  color: var(--panel);
+}
+.private [class*='text-[#F27D26]'],
+.private .text-accent {
+  color: var(--purple);
+}
+.private [class*='border-[#F27D26]'] {
+  border-color: var(--purple);
+}
+.private :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+.controls dialog :is(button, input) {
+  padding: 8px;
+}
+.controls dialog button:hover {
+  color: var(--purple);
+}
+[data-mode='Light'] .private {
+  color-scheme: light;
+  --color-success: #116341;
+  --color-danger: #a22a42;
+  --color-warning: #875414;
+}
+[data-mode='Light'] .private .text-white {
+  color: var(--fg);
+}
+[data-mode='Light'] .private [class*='text-white/'] {
+  color: var(--dim);
+}
+[data-mode='Light'] .private [class*='border-white/'] {
+  border-color: var(--edge);
+}
+[data-mode='Light']
+  .private
+  :is([class~='bg-white/5'], [class~='bg-white/10'], [class~='bg-black/40'], [class~='bg-black/60']) {
+  background-color: var(--color-raised);
+}
+[data-mode='Light'] .private [class*='placeholder-white/']::placeholder {
+  color: var(--dim);
+}
+[data-mode='Light'] .private :is(.text-amber-400, .text-orange-400) {
+  color: #8c4605;
+  background: #fff4e5;
+}
+[data-mode='Light'] .private :is(.text-emerald-400, .text-green-400) {
+  color: #135438;
+  background: #daf8ea;
+}
+[data-mode='Light'] .private :is(.text-red-400, .text-rose-400) {
+  color: #92213b;
+  background: #ffe7eb;
+}
+.private .font-display {
+  font-family: inherit;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+
+.controls dialog {
+  background: var(--base);
+  color: var(--fg);
+}
+.controls dialog .text-white {
+  color: var(--fg);
+}
+.controls dialog button {
+  min-width: 30px;
+}
+.controls .queue {
+  max-height: 190px;
+  overflow: auto;
+}
+.controls label input[type='file']::file-selector-button {
+  cursor: pointer;
+  color: var(--purple);
+  margin-right: 8px;
+}
+.controls dialog mark {
+  background: var(--lav);
+  color: var(--purple);
+}

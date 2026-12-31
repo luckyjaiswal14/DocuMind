@@ -30,7 +30,7 @@ import {
   RetrievalScope,
   Workspace,
 } from '../../types';
-import { api } from '../../services/api';
+import { api, post } from '../../services/api';
 import { EvidenceInspector } from './EvidenceInspector';
 import { DocumentReader } from './DocumentReader';
 import { formatBytes } from '../../lib/utils';
@@ -75,14 +75,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputQuery, setInputQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [submissions,submitted]=useState<Record<string,string>>({});
   const [streamingText, setStreamingText] = useState<string>('');
   const [streamingStatus, setStreamingStatus] = useState<string>('');
   
   // Chat Scope: 'all' (simultaneously search all docs in workspace) or 'single' (search only a particular document)
-  const [chatScopeMode, setChatScopeMode] = useState<'all' | 'single'>('all');
+  const [chatScopeMode, setChatScopeMode] = useState<'all' | 'single' | 'selected'>('all');
+  const [selection,selectIds]=useState<string[]>([]);
   const [singleDocId, setSingleDocId] = useState<string | null>(null);
   
   // Right-hand Panel state
+  const [sources,setSources]=useState(false)
   const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'reader'>('inspector');
   const [inspectorMessage, setInspectorMessage] = useState<Message | null>(null);
   const [readerDocument, setReaderDocument] = useState<DocumentItem | null>(null);
@@ -94,7 +97,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // When initialSelectedDoc changes, activate single document mode on that document
   useEffect(() => {
     if (initialSelectedDoc) {
-      setReaderDocument(initialSelectedDoc);
+      setSources(true);setReaderDocument(initialSelectedDoc);
       setReaderPage(1);
       setRightPanelTab('reader');
       setChatScopeMode('single');
@@ -158,6 +161,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     const query = queryText || inputQuery;
     if (!query.trim() || isLoading || !workspace) return;
 
+    if(chatScopeMode==='selected'&&(!selection.length||selection.some(id=>!documents.some(d=>d.id===id)))){window.alert('Select available versions first.');return}
     setInputQuery('');
     setIsLoading(true);
     setStreamingText('');
@@ -173,7 +177,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setMessages((prev) => [...prev, tempUserMsg]);
 
     // Scope: one selected document, or every processed document in the workspace.
-    const docIdsToSend = chatScopeMode === 'single' && singleDocId ? [singleDocId] : undefined;
+    const docIdsToSend = chatScopeMode==='selected'?selection:chatScopeMode === 'single' && singleDocId ? [singleDocId] : undefined;
 
     try {
       const result = await api.sendMessage({
@@ -225,7 +229,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     if (doc) {
       setReaderDocument(doc);
       setReaderPage(pageNumber);
-      setReference(citation);
+      setSources(true);setReference(citation);
       setRightPanelTab('reader');
     }
   };
@@ -242,7 +246,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       {/* ========================================================================= */}
       {/* LEFT PANEL: Documents Library & Scope Selection (w-80) */}
       {/* ========================================================================= */}
-      <div className="w-80 border-r border-white/10 bg-[#0a0a0a] flex flex-col shrink-0 hidden md:flex">
+      <div className="w-64 border-r border-white/10 bg-[#0a0a0a] flex-col shrink-0 hidden 2xl:flex">
         {/* Panel Header */}
         <div className="p-4 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">
@@ -368,7 +372,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         onClick={() => {
                           setReaderDocument(doc);
                           setReaderPage(1);
-                          setRightPanelTab('reader');
+                          setSources(true);setRightPanelTab('reader');
                         }}
                         className="text-xs font-bold text-white hover:text-[#F27D26] truncate cursor-pointer uppercase tracking-wide"
                         title={doc.name}
@@ -461,7 +465,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       {/* ========================================================================= */}
       <div className="flex-1 flex flex-col overflow-hidden bg-[#050505]">
         {/* Chat Header Scope Bar */}
-        <div className="h-12 border-b border-white/10 bg-[#0a0a0a] px-6 flex items-center justify-between shrink-0">
+        <button className="text-accent py-2 text-sm" onClick={()=>setSources(!sources)}>{sources?'Hide sources':'Sources'}</button>
+        <div className="min-h-12 border-b border-white/10 bg-[#0a0a0a] px-3 flex flex-wrap items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <span className="text-xs font-bold uppercase tracking-wider text-white">
               {localConversationId ? 'Conversation' : 'New conversation'}
@@ -471,7 +476,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Retrieval Scope Mode Switcher */}
             <div className="flex items-center bg-[#141414] p-0.5 rounded-full border border-white/15 text-[10px]">
               <button
@@ -505,8 +510,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 <FileText className="w-3 h-3 text-[#F27D26]" />
                 <span>Single Doc</span>
               </button>
+              <button aria-pressed={chatScopeMode==='selected'} className="px-2 py-1 rounded-full aria-pressed:bg-accent aria-pressed:text-black" onClick={()=>setChatScopeMode('selected')}>Select ({selection.length})</button>
             </div>
 
+            {chatScopeMode==='selected'&&<div className="max-h-28 max-w-full overflow-y-auto text-xs">{documents.map(d=><label key={d.id} className="block"><input type="checkbox" checked={selection.includes(d.id)} onChange={e=>selectIds(e.target.checked?[...selection,d.id]:selection.filter(id=>id!==d.id))}/> {d.name} · v{d.revision}</label>)}</div>}
             {/* Dropdown if in Single Doc mode */}
             {chatScopeMode === 'single' && documents.length > 0 && (
               <select
@@ -633,9 +640,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
                     {/* Markdown Content */}
                     <div className="prose prose-invert prose-xs max-w-none prose-p:my-1.5 prose-headings:text-white prose-ul:my-1.5 prose-li:my-0.5 font-body">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {msg.selectionModel?<div className="whitespace-pre-wrap">{msg.content}</div>:<ReactMarkdown components={{img:()=>null}} remarkPlugins={[remarkGfm]}>
                         {msg.content}
-                      </ReactMarkdown>
+                      </ReactMarkdown>}
                     </div>
 
                     {/* Deterministic Arithmetic Breakout */}
@@ -680,6 +687,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <span className="text-[9px] text-white/40 uppercase font-bold tracking-[0.2em]">
                           Sources:
                         </span>
+                        {msg.selectionModel&&<button className="text-accent text-xs" disabled={!!submissions[msg.id]} onClick={async()=>{
+                        try{await post('/messages/'+msg.id+'/submit',{});submitted(s=>({...s,[msg.id]:'Saved in Evidence & review'}))}
+                        catch(e){window.alert(e instanceof Error?e.message:'Unable to save')}
+                        }}>{submissions[msg.id]||'Submit for review'}</button>}
                         {msg.citations.map((cite) => (
                           <button
                             key={cite.id}
@@ -690,7 +701,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           >
                             <FileText className="w-3 h-3 text-[#F27D26]" />
                             <span className="font-semibold uppercase tracking-wide truncate max-w-[130px]">
-                              {cite.document_name}
+                              {cite.source_tag} · {cite.document_name}
                             </span>
                             <span className="text-white/50 font-mono">p.{cite.page_number}</span>
                           </button>
@@ -705,7 +716,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       <button
                         onClick={() => {
                           setInspectorMessage(msg);
-                          setRightPanelTab('inspector');
+                          setSources(true);setRightPanelTab('inspector');
                         }}
                         className="hover:text-[#F27D26] flex items-center gap-1.5 font-bold uppercase tracking-wider transition-colors"
                       >
@@ -734,9 +745,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 )}
                 {streamingText && (
                   <div className="prose prose-invert prose-xs max-w-none font-body">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+<div className="whitespace-pre-wrap">
                       {streamingText.replace(/\s*\[S\d+(?:\s*[,;]\s*S\d+)*\]/gi, '')}
-                    </ReactMarkdown>
+                    </div>
                   </div>
                 )}
               </div>
@@ -828,7 +839,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       {/* ========================================================================= */}
       {/* RIGHT PANEL: Evidence Inspector & Document Reader (w-96) */}
       {/* ========================================================================= */}
-      <div className="w-96 border-l border-white/10 bg-[#0a0a0a] flex flex-col shrink-0 hidden lg:flex">
+      <div className={`border-l border-white/10 bg-[#0a0a0a] flex-col shrink-0 ${sources?'flex fixed inset-0 z-50 xl:static xl:w-96':'hidden'}`}>
+        <button className="p-2 text-sm" onClick={()=>setSources(false)}>Close sources</button>
         {/* Right Panel Tab Switcher */}
         <div className="h-12 border-b border-white/10 bg-[#080808] flex items-center px-4 gap-2">
           <button

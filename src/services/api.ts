@@ -42,7 +42,7 @@ async function readError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, message);
 }
 
-async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...(await authHeader()), ...(init.headers as Record<string, string>) };
   if (init.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   let res: Response;
@@ -58,7 +58,7 @@ async function request<T = any>(path: string, init: RequestInit = {}): Promise<T
   return (await res.json()) as T;
 }
 
-const post = <T = any>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+export const post = <T = any>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 const patch = <T = any>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 
 const MIME: Record<string, string> = {
@@ -129,12 +129,13 @@ export const api = {
   async uploadDocument(
     file: File,
     workspaceId: string,
-    onUpdate?: (doc: DocumentItem) => void
+    onUpdate?: (doc: DocumentItem) => void,
+    version?: {recordId?:string;effectiveOn:string;collection:string}
   ): Promise<DocumentItem> {
     const { document, upload } = await post('/documents/upload-url', {
       workspaceId,
       filename: file.name,
-      size: file.size,
+      size: file.size,...version,
     });
     onUpdate?.(document);
 
@@ -228,8 +229,8 @@ export const api = {
     return result;
   },
 
-  async search(workspaceId: string, q: string): Promise<SearchHit[]> {
-    return (await request(`/search?workspaceId=${workspaceId}&q=${encodeURIComponent(q)}`)).hits || [];
+  async search(workspaceId: string, q: string,documentId?:string): Promise<SearchHit[]> {
+    return (await request(`/search?workspaceId=${workspaceId}&q=${encodeURIComponent(q)}${documentId?"&documentId="+encodeURIComponent(documentId):""}`)).hits || [];
   },
 
   // ---- intelligence (server caches results; pass force to regenerate)

@@ -1,3 +1,4 @@
+import {controls,admin,dateOnly} from './controls.js';
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import type { Message } from '../src/types.js';
@@ -50,6 +51,8 @@ export function createApp() {
   });
 
   const api = express.Router();
+  api.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next()});
+  controls(api,secured);
 
   api.get('/health', (_req, res) => {
     res.json({ status: 'ok', service: 'DocuMind', timestamp: new Date().toISOString(), ...configStatus() });
@@ -117,12 +120,14 @@ export function createApp() {
 
   api.patch('/workspaces/:id', secured(async (req, res, repo) => {
     const id = uuidParam(req.params.id, 'workspace id');
+    await admin(repo,id);
     const name = req.body?.name !== undefined ? str(req.body.name, 120) : undefined;
     if (name !== undefined && !name) throw badRequest('Workspace name cannot be empty');
     res.json({ workspace: await repo.updateWorkspace(id, { name, description: req.body?.description !== undefined ? str(req.body.description) : undefined }) });
   }));
 
   api.delete('/workspaces/:id', secured(async (req, res, repo) => {
+    await admin(repo,req.params.id);
     await repo.deleteWorkspace(uuidParam(req.params.id, 'workspace id'));
     res.json({ success: true });
   }));
@@ -165,35 +170,42 @@ export function createApp() {
     const id = crypto.randomUUID();
     const safeName = filename.replace(/[^\w.\-]+/g, '_').slice(-120) || `document.${ext}`;
     const path = `${repo.userId}/${id}/${safeName}`;
-    const { data, error } = await repo.db.storage.from(config.storageBucket).createSignedUploadUrl(path);
-    if (error || !data) throw new HttpError(500, `Could not prepare upload: ${error?.message ?? 'storage error'}`);
-
+    await admin(repo,workspaceId);
+    const record_id=req.body.recordId ? uuidParam(req.body.recordId,'record') : id;
+    const effective_on=dateOnly(req.body.effectiveOn??new Date().toISOString().slice(0,10));
+    const collection=str(req.body.collection,80)||'General';
     const document = await repo.createDocument({
       id,
       workspace_id: workspaceId,
       name: filename,
       file_type: ext as (typeof ALLOWED_TYPES)[number],
       file_size: size,
-      file_path: path,
+      file_path: path,record_id,effective_on,collection,
     });
+    const { data, error } = await repo.db.storage.from(config.storageBucket).createSignedUploadUrl(path);
+    if(error||!data) await repo.db.from("documents").delete().eq("id",id);
+    if (error || !data) throw new HttpError(500, `Could not prepare upload: ${error?.message ?? 'storage error'}`);
+
     res.status(201).json({ document, upload: { path: data.path, token: data.token } });
   }));
 
   /** Step 2: drive ingestion. Idempotent; call repeatedly while `more` is true. */
   api.post('/documents/:id/process', secured(async (req, res, repo) => {
+    await admin(repo,(await repo.requireDocument(uuidParam(req.params.id,'document'))).workspace_id);
     const result = await processDocument(repo, uuidParam(req.params.id, 'document id'));
     res.json(result);
   }));
 
   api.get('/documents/:id/download-url', secured(async (req, res, repo) => {
     const doc = await repo.requireDocument(req.params.id);
-    if (!doc.file_path) throw notFound('No stored file for this document');
-    const { data, error } = await repo.db.storage.from(config.storageBucket).createSignedUrl(doc.file_path, 300);
+    if (!doc.file_path || doc.processing_status!== 'ready') throw notFound('No available stored file for this document');
+    const { data, error } = await repo.db.storage.from(config.storageBucket).createSignedUrl(doc.file_path, 45);
     if (error || !data) throw new HttpError(500, error?.message ?? 'Could not create download link');
-    res.json({ url: data.signedUrl, expiresIn: 300 });
+    res.json({ url: data.signedUrl, expiresIn: 45 });
   }));
 
   api.delete('/documents/:id', secured(async (req, res, repo) => {
+    await admin(repo,(await repo.requireDocument(uuidParam(req.params.id,'document'))).workspace_id);
     await repo.deleteDocument(uuidParam(req.params.id, 'document id'));
     res.json({ success: true });
   }));
@@ -239,6 +251,8 @@ export function createApp() {
 
     if (!(await repo.getWorkspace(workspaceId))) throw notFound('Workspace not found');
 
+    if(req.body?.documentIds!==undefined && (!Array.isArray(req.body.documentIds)||req.body.documentIds.length!==documentIds.length))throw badRequest('Invalid document scope');
+    for(const v of documentIds){const doc=await repo.requireDocument(v);if(doc.workspace_id!==workspaceId||doc.processing_status!=='ready')throw notFound('Source unavailable')}
     // Create the conversation on first message so the client never needs a separate round trip.
     let conversationId: string | undefined = req.body?.conversationId;
     let conversation = undefined as Awaited<ReturnType<Repo['createConversation']>> | undefined;
@@ -272,7 +286,7 @@ export function createApp() {
       );
       const saved: Message = await repo.saveMessage(conversationId!, {
         role: 'assistant',
-        content: answer.content || '',
+        content: answer.content || '',query,selectionModel:answer.selectionModel,
         citations: answer.citations,
         evidenceStrength: answer.evidenceStrength,
         verification: answer.verification,
@@ -302,13 +316,16 @@ export function createApp() {
     const q = str(req.query.q, 300);
     const workspaceId = uuidParam(req.query.workspaceId, 'workspace id');
     if (q.length < 2) return res.json({ hits: [] });
-    const { evidence } = await hybridRetrieve(repo, { workspaceId, query: q, topK: 10 });
+    const ids=req.query.documentId?[uuidParam(req.query.documentId,'document id')]:undefined
+    const { evidence } = await hybridRetrieve(repo, { workspaceId, query: q, documentIds:ids,topK: 10 });
     res.json({
       hits: evidence.map((e) => ({
         document_id: e.chunk.document_id,
         document_name: e.chunk.metadata.document_name,
         page_number: e.chunk.page_number,
         snippet: e.chunk.content.slice(0, 280),
+        citation:{id:e.chunk.id,chunk_id:e.chunk.id,document_name:e.chunk.metadata.document_name,document_id:e.chunk.document_id,page_number:e.chunk.page_number,quoted_text:e.chunk.content,
+        anchor:{version:e.chunk.document_id,page:e.chunk.page_number,start:e.chunk.metadata.start,end:e.chunk.metadata.end,quote:e.chunk.content}},
         score: e.score,
       })),
     });
@@ -341,6 +358,7 @@ export function createApp() {
   api.post('/compare', secured(async (req, res, repo) => {
     const a = await repo.requireDocument(uuidParam(req.body?.documentIdA, 'document id A'));
     const b = await repo.requireDocument(uuidParam(req.body?.documentIdB, 'document id B'));
+    if(a.workspace_id!==b.workspace_id) throw badRequest('Choose versions in the same workspace.');
     if (a.id === b.id) throw badRequest('Choose two different documents.');
     if (a.processing_status !== 'ready' || b.processing_status !== 'ready') throw new HttpError(409, 'Both documents must finish processing first.');
     const ids = [a.id, b.id].sort();

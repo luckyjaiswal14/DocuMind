@@ -1,3 +1,4 @@
+import { PdfPage } from "./PdfPage";
 import {resolve} from '../../evidence';
 import React, { useState, useEffect } from 'react';
 import {
@@ -203,6 +204,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
               <span className="text-[#F27D26] font-bold">PAGE {currentPage}</span>
             </div>
 
+            {document.file_type==="pdf" && activePageData && <PdfPage key={[document.id,currentPage,zoom].join("/")} id={document.id} page={currentPage} zoom={zoom} text={activePageData.content} anchor={citation?.anchor} hash={document.content_sha256} />}
             {/* Render Page Content */}
             <div className="whitespace-pre-wrap font-body text-white/80 leading-relaxed">
               {activePageData?.content

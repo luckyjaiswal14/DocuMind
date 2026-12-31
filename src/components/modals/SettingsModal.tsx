@@ -1,3 +1,4 @@
+import {supabase} from '../../lib/supabase';
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, Loader2, LogOut, X, XCircle } from 'lucide-react';
@@ -24,6 +25,7 @@ const Row: React.FC<{ label: string; ok: boolean | undefined; detail?: string }>
 );
 
 export const SettingsModal: React.FC<Props> = ({ isOpen, onClose, user, onSignOut }) => {
+  const [profileResult,profileStatus]=useState('')
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState(false);
   const [diag, setDiag] = useState<Awaited<ReturnType<typeof api.runDiagnostics>> | null>(null);
@@ -63,6 +65,13 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose, user, onSignOu
                   <div className="min-w-0"><div className="text-sm truncate">{user?.email}</div><div className="text-xs text-muted">Signed in</div></div>
                   <button onClick={onSignOut} className="inline-flex items-center gap-2 rounded-lg border border-white/15 hover:bg-white/5 text-sm px-3 py-1.5"><LogOut className="w-4 h-4" /> Sign out</button>
                 </div>
+              <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={async e=>{
+                e.preventDefault()
+                const full_name=String(new FormData(e.currentTarget).get('name')||'').trim()
+                if(!full_name)return
+                const {error}=await supabase.auth.updateUser({data:{full_name}})
+                profileStatus(error?.message||'Profile saved')
+              }}><input aria-label="Display name" name="name" required maxLength={80} defaultValue={user?.user_metadata?.full_name||''} className="bg-raised rounded-md p-2" placeholder="Display name"/><button className="text-accent">Save name</button><span role="status">{profileResult}</span></form>
               </section>
 
               <section>
