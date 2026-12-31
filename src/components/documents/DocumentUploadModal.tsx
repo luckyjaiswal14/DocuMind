@@ -1,254 +1,160 @@
-import React, { useState, useRef } from 'react';
-import {
-  Upload,
-  X,
-  FileText,
-  CheckCircle2,
-  AlertCircle,
-  RefreshCw,
-  Layers,
-  Sparkles,
-  FileCode,
-} from 'lucide-react';
-import { DocumentItem, ProcessingStatus } from '../../types';
+import React, { useCallback, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { CheckCircle2, FileUp, Loader2, RotateCw, X, AlertCircle } from 'lucide-react';
+import type { DocumentItem } from '../../types';
 import { api } from '../../services/api';
 import { formatBytes } from '../../lib/utils';
+import { StatusBadge } from '../ui/StatusBadge';
 
-interface DocumentUploadModalProps {
+interface Props {
   isOpen: boolean;
   onClose: () => void;
-  workspaceId: string;
-  onUploadSuccess: (doc?: DocumentItem) => void;
+  workspaceId: string | null;
+  workspaceName?: string;
+  /** Called on every real status change so the rest of the app stays current. */
+  onDocumentUpdate: (doc: DocumentItem) => void;
 }
 
-export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
-  isOpen,
-  onClose,
-  workspaceId,
-  onUploadSuccess,
-}) => {
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [isUploading, setIsUploading] = useState<boolean>(false);
-  const [uploadStatus, setUploadStatus] = useState<ProcessingStatus | 'idle'>('idle');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+interface Job {
+  key: string;
+  file: File;
+  doc?: DocumentItem;
+  error?: string;
+  state: 'uploading' | 'processing' | 'done' | 'error';
+}
 
-  if (!isOpen) return null;
+const MAX_BYTES = 25 * 1024 * 1024;
+const ALLOWED = ['pdf', 'txt'];
 
-  const handleFileDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFileSelected(e.dataTransfer.files[0]);
+export const DocumentUploadModal: React.FC<Props> = ({ isOpen, onClose, workspaceId, workspaceName, onDocumentUpdate }) => {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [rejected, setRejected] = useState<string[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const patch = (key: string, p: Partial<Job>) => setJobs((prev) => prev.map((j) => (j.key === key ? { ...j, ...p } : j)));
+
+  const run = useCallback(
+    async (job: Job) => {
+      if (!workspaceId) return;
+      try {
+        patch(job.key, { state: 'uploading', error: undefined });
+        const final = await api.uploadDocument(job.file, workspaceId, (doc) => {
+          onDocumentUpdate(doc);
+          patch(job.key, { doc, state: doc.processing_status === 'uploading' ? 'uploading' : 'processing' });
+        });
+        patch(job.key, { doc: final, state: final.processing_status === 'failed' ? 'error' : 'done', error: final.processing_error || undefined });
+      } catch (e: any) {
+        patch(job.key, { state: 'error', error: e?.message || 'Upload failed' });
+      }
+    },
+    [workspaceId, onDocumentUpdate]
+  );
+
+  const addFiles = (files: FileList | File[]) => {
+    if (files.length > 5) { setRejected(['Select at most 5 files at a time.']); return; }
+    const bad: string[] = [];
+    const fresh: Job[] = [];
+    for (const file of Array.from(files)) {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (!ALLOWED.includes(ext)) bad.push(`${file.name}: unsupported type`);
+      else if (file.size === 0) bad.push(`${file.name}: file is empty`);
+      else if (file.size > MAX_BYTES) bad.push(`${file.name}: larger than ${formatBytes(MAX_BYTES, 0)}`);
+      else fresh.push({ key: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`, file, state: 'uploading' });
+    }
+    setRejected(bad);
+    if (fresh.length) {
+      setJobs((prev) => [...fresh, ...prev]);
+      // Sequential per file keeps Gemini rate limits and function concurrency predictable.
+      fresh.reduce((chain, job) => chain.then(() => run(job)), Promise.resolve());
     }
   };
 
-  const handleFileSelected = (file: File) => {
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    if (!['pdf', 'docx', 'txt', 'md'].includes(ext || '')) {
-      setErrorMessage('Unsupported file format. Please select a PDF, DOCX, TXT, or Markdown document.');
-      return;
-    }
-    if (file.size > 30 * 1024 * 1024) {
-      setErrorMessage('File size exceeds 30MB limit.');
-      return;
-    }
-    setErrorMessage(null);
-    setSelectedFile(file);
-  };
-
-  const handleStartUpload = async () => {
-    if (!selectedFile) return;
-
-    setIsUploading(true);
-    setUploadStatus('uploading');
-    setErrorMessage(null);
-
-    try {
-      const doc = await api.uploadDocument(selectedFile, workspaceId);
-      setUploadStatus('ready');
-      onUploadSuccess(doc);
-      setTimeout(() => {
-        onClose();
-      }, 800);
-    } catch (err: any) {
-      console.error('Upload failed:', err);
-      setUploadStatus('failed');
-      setErrorMessage(err.message || 'Document upload and indexing failed.');
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  const stages: Array<{ id: ProcessingStatus; label: string }> = [
-    { id: 'uploading', label: 'Uploading File' },
-    { id: 'extracting', label: 'Extracting Text & Pages' },
-    { id: 'chunking', label: 'Semantic Chunking' },
-    { id: 'embedding', label: 'Generating Embeddings' },
-    { id: 'indexing', label: 'Indexing pgvector' },
-    { id: 'ready', label: 'Ready for Grounded RAG' },
-  ];
+  const busy = jobs.some((j) => j.state === 'uploading' || j.state === 'processing');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-[#0e0e0e] border border-white/15 shadow-2xl overflow-hidden flex flex-col">
-        {/* Modal Header */}
-        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-[#080808]">
-          <div className="flex items-center gap-2">
-            <Upload className="w-4 h-4 text-[#F27D26]" />
-            <h3 className="font-bold text-xs uppercase tracking-wider text-white">Upload & Ingest Document</h3>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={isUploading}
-            className="p-1 rounded-lg text-white/40 hover:text-white hover:bg-white/10 disabled:opacity-50 transition-colors"
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => !busy && onClose()}>
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Upload documents"
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97 }}
+            transition={{ duration: 0.15 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl rounded-2xl border border-white/10 bg-surface shadow-2xl"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-6 space-y-5">
-          {/* Drag & Drop Target Area */}
-          {!selectedFile ? (
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleFileDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-white/15 hover:border-[#F27D26] rounded-2xl p-8 text-center cursor-pointer bg-[#121212] hover:bg-[#161616] transition-all group"
-            >
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={(e) => e.target.files?.[0] && handleFileSelected(e.target.files[0])}
-                accept=".pdf,.docx,.txt,.md"
-                className="hidden"
-              />
-
-              <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 text-[#F27D26] flex items-center justify-center mx-auto mb-3 group-hover:scale-105 transition-transform shadow-lg">
-                <Upload className="w-6 h-6" />
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div>
+                <h2 className="font-semibold">Upload documents</h2>
+                <p className="text-xs text-muted mt-0.5">Adding to {workspaceName || 'your workspace'}</p>
               </div>
-
-              <div className="text-xs font-bold text-white uppercase tracking-wider">
-                Drag and drop your file here, or <span className="text-[#F27D26] underline">browse</span>
-              </div>
-              <p className="text-[11px] text-white/50 mt-1 font-body">
-                Supports PDF, DOCX, TXT, and Markdown (up to 30MB)
-              </p>
-
-              {/* Supported formats tags */}
-              <div className="flex items-center justify-center gap-2 mt-4 text-[10px] font-mono text-white/60 uppercase font-bold">
-                <span className="px-2.5 py-1 rounded-lg bg-black border border-white/10">PDF</span>
-                <span className="px-2.5 py-1 rounded-lg bg-black border border-white/10">DOCX</span>
-                <span className="px-2.5 py-1 rounded-lg bg-black border border-white/10">TXT</span>
-                <span className="px-2.5 py-1 rounded-lg bg-black border border-white/10">MD</span>
-              </div>
+              <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-md text-muted hover:text-white hover:bg-white/10"><X className="w-4 h-4" /></button>
             </div>
-          ) : (
-            /* Selected File Display & Stage Progress */
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-[#141414] border border-white/15 flex items-center justify-between">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[#F27D26]/10 border border-[#F27D26]/30 flex items-center justify-center text-[#F27D26] font-mono text-xs font-bold shrink-0 uppercase">
-                    {selectedFile.name.split('.').pop()}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white uppercase tracking-wide truncate">
-                      {selectedFile.name}
-                    </div>
-                    <div className="text-[11px] text-white/40 font-mono">
-                      {formatBytes(selectedFile.size)}
-                    </div>
-                  </div>
-                </div>
 
-                {!isUploading && (
-                  <button
-                    onClick={() => {
-                      setSelectedFile(null);
-                      setUploadStatus('idle');
-                    }}
-                    className="text-white/40 hover:text-[#F27D26] text-[10px] font-bold uppercase tracking-wider"
-                  >
-                    Change
-                  </button>
-                )}
+            <div className="p-5 space-y-4">
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}
+                onClick={() => inputRef.current?.click()}
+                onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                className={`cursor-pointer rounded-xl border border-dashed px-6 py-8 text-center transition-colors ${dragging ? 'border-accent bg-accent/10' : 'border-white/20 hover:border-white/40 bg-raised/40'}`}
+              >
+                <FileUp className="w-6 h-6 mx-auto text-accent" />
+                <p className="text-sm mt-3">Drop files here or <span className="text-accent">browse</span></p>
+                <p className="text-xs text-muted mt-1">Searchable PDF or UTF-8 TXT · 5 files per selection · up to {formatBytes(MAX_BYTES, 0)} each</p>
+                <input ref={inputRef} type="file" multiple accept=".pdf,.txt" className="hidden" onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }} />
               </div>
 
-              {/* Processing Pipeline Stages */}
-              {isUploading || uploadStatus !== 'idle' ? (
-                <div className="p-4 rounded-xl bg-[#121212] border border-white/10 space-y-3">
-                  <div className="text-[10px] font-bold text-white uppercase tracking-[0.2em] flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-[#F27D26]" />
-                    <span>Processing Pipeline</span>
-                  </div>
+              {!workspaceId && <p className="text-sm text-warning">Create a workspace first.</p>}
+              {rejected.length > 0 && (
+                <ul className="text-xs text-danger space-y-0.5" role="alert">{rejected.map((r) => <li key={r}>{r}</li>)}</ul>
+              )}
 
-                  <div className="space-y-2.5">
-                    {stages.map((stg, idx) => {
-                      const currentIndex = stages.findIndex((s) => s.id === uploadStatus);
-                      const isCompleted = currentIndex > idx || uploadStatus === 'ready';
-                      const isCurrent = uploadStatus === stg.id;
-
-                      return (
-                        <div key={stg.id} className="flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-2.5">
-                            {isCompleted ? (
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            ) : isCurrent ? (
-                              <RefreshCw className="w-3.5 h-3.5 text-[#F27D26] animate-spin" />
-                            ) : (
-                              <div className="w-3.5 h-3.5 rounded-full border border-white/20" />
-                            )}
-                            <span
-                              className={
-                                isCompleted
-                                  ? 'text-white/80 font-bold uppercase text-[10px] tracking-wider'
-                                  : isCurrent
-                                  ? 'text-[#F27D26] font-bold uppercase text-[10px] tracking-wider'
-                                  : 'text-white/30 uppercase text-[10px] tracking-wider'
-                              }
-                            >
-                              {stg.label}
-                            </span>
-                          </div>
-
-                          {isCompleted && (
-                            <span className="text-[9px] text-emerald-400 font-mono font-bold uppercase tracking-wider">Done</span>
-                          )}
+              {jobs.length > 0 && (
+                <ul className="space-y-2 max-h-64 overflow-y-auto">
+                  {jobs.map((j) => (
+                    <li key={j.key} className="rounded-lg border border-white/10 bg-raised px-3.5 py-2.5">
+                      <div className="flex items-center gap-3">
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm truncate">{j.file.name}</div>
+                          <div className="text-xs text-muted">{formatBytes(j.file.size)}</div>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
+                        {j.state === 'uploading' && !j.doc?.processing_status?.match(/extracting|chunking|embedding/) && (
+                          <span className="inline-flex items-center gap-1.5 text-xs text-warning"><Loader2 className="w-3.5 h-3.5 animate-spin" />Uploading</span>
+                        )}
+                        {j.doc && j.state !== 'uploading' && j.state !== 'error' && <StatusBadge doc={j.doc} />}
+                        {j.state === 'done' && <CheckCircle2 className="w-4 h-4 text-success" />}
+                        {j.state === 'error' && (
+                          <button onClick={() => run(j)} className="inline-flex items-center gap-1 text-xs text-accent hover:underline"><RotateCw className="w-3 h-3" /> Retry</button>
+                        )}
+                      </div>
+                      {j.doc && j.state === 'processing' && j.doc.chunks_total ? (
+                        <div className="mt-2 h-1 rounded-full bg-white/10 overflow-hidden" aria-label="Indexing progress">
+                          <div className="h-full bg-accent transition-all duration-500" style={{ width: `${Math.round(((j.doc.chunks_embedded || 0) / j.doc.chunks_total) * 100)}%` }} />
+                        </div>
+                      ) : null}
+                      {j.state === 'error' && (
+                        <p className="mt-1.5 text-xs text-danger flex gap-1.5"><AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" />{j.error}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-          )}
 
-          {/* Error Message */}
-          {errorMessage && (
-            <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/40 flex items-center gap-2 text-xs text-rose-300">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-              <span>{errorMessage}</span>
+            <div className="px-5 py-3 border-t border-white/10 flex justify-end">
+              <button onClick={onClose} className="rounded-lg border border-white/15 hover:bg-white/5 text-sm px-4 py-1.5">{busy ? 'Continue in background' : 'Done'}</button>
             </div>
-          )}
-        </div>
-
-        {/* Modal Footer */}
-        <div className="p-4 border-t border-white/10 bg-[#080808] flex items-center justify-end gap-3">
-          <button
-            onClick={onClose}
-            disabled={isUploading}
-            className="px-4 py-2 rounded-full text-[10px] font-bold uppercase tracking-wider text-white/50 hover:text-white hover:bg-white/5 disabled:opacity-50 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleStartUpload}
-            disabled={!selectedFile || isUploading}
-            className="px-5 py-2 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#F27D26] hover:bg-[#ff8e38] text-black disabled:opacity-30 shadow-md transition-all"
-          >
-            {isUploading ? 'Processing...' : 'Start Ingestion'}
-          </button>
-        </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

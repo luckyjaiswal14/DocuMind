@@ -1,35 +1,33 @@
-import express from 'express';
+/**
+ * LOCAL DEVELOPMENT ONLY. Production runs on Vercel, where `api/index.ts` is the serverless
+ * entry point and this file (with app.listen) is never used.
+ */
+import { config as loadEnv } from 'dotenv';
 import path from 'path';
+import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { app } from './server/app';
+import { createApp } from './server/app.js';
 
-async function startServer() {
-  const PORT = Number(process.env.PORT) || 3000;
+// Match Vite's precedence: .env.local overrides .env. (dotenv/config alone only reads .env,
+// which made keys placed in .env.local invisible to the API server.)
+loadEnv({ path: ['.env.local', '.env'], quiet: true });
 
-  // Vite middleware for development vs static build for production
-  if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: false,
-      },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
+async function start() {
+  const app = createApp();
+  const port = Number(process.env.PORT) || 3000;
+
+  if (process.env.NODE_ENV === 'production') {
+    const dist = path.join(process.cwd(), 'dist');
+    app.use(express.static(dist));
+    app.get('*', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
   } else {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+    const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
+    app.use(vite.middlewares);
   }
-
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`DocuMind server running on http://0.0.0.0:${PORT}`);
-  });
+  app.listen(port, () => console.log(`DocuMind dev server: http://localhost:${port}`));
 }
 
-startServer().catch((err) => {
-  console.error('Fatal server startup error:', err);
+start().catch((e) => {
+  console.error(e);
   process.exit(1);
 });

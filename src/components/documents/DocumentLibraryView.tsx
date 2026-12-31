@@ -1,375 +1,142 @@
-import React, { useState } from 'react';
-import {
-  FileText,
-  Upload,
-  Search,
-  Trash2,
-  Sparkles,
-  GitCompare,
-  Brain,
-  Building,
-  ExternalLink,
-  BookOpen,
-  MessageSquare,
-  RefreshCw,
-  Eye,
-  CheckCircle2,
-  AlertCircle,
-  Clock,
-  Layers,
-} from 'lucide-react';
-import { DocumentItem } from '../../types';
+import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import { Download, Eye, FileText, Lightbulb, MessageSquare, RotateCw, ScanText, Search, Sparkles, Trash2, Upload, HelpCircle } from 'lucide-react';
+import type { DocumentItem } from '../../types';
 import { formatBytes, formatDate } from '../../lib/utils';
+import { StatusBadge } from '../ui/StatusBadge';
 
-interface DocumentLibraryViewProps {
+interface Props {
+  title: string;
+  description: string;
   documents: DocumentItem[];
-  onUploadClick: () => void;
-  onSelectDocument: (doc: DocumentItem) => void;
-  onChatWithDocument?: (doc: DocumentItem) => void;
-  onDeleteDocument: (id: string) => void;
+  /** Newest activity first and capped to `limit` (used by "Recent documents"). */
+  recent?: boolean;
+  limit?: number;
+  onUpload: () => void;
+  onOpen: (doc: DocumentItem) => void;
+  onChat: (doc: DocumentItem) => void;
+  onDelete: (id: string) => void;
+  onRetry: (doc: DocumentItem) => void;
+  onDownload: (doc: DocumentItem) => void;
   onSummarize: (doc: DocumentItem) => void;
   onInsights: (doc: DocumentItem) => void;
   onQuiz: (doc: DocumentItem) => void;
   onExtract: (doc: DocumentItem) => void;
-  onSeedDemo?: () => void;
-  isSeeding?: boolean;
 }
 
-export const DocumentLibraryView: React.FC<DocumentLibraryViewProps> = ({
-  documents,
-  onUploadClick,
-  onSelectDocument,
-  onChatWithDocument,
-  onDeleteDocument,
-  onSummarize,
-  onInsights,
-  onQuiz,
-  onExtract,
-  onSeedDemo,
-  isSeeding = false,
-}) => {
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [typeFilter, setTypeFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+export const DocumentLibraryView: React.FC<Props> = (p) => {
+  const [q, setQ] = useState('');
+  const [type, setType] = useState('all');
+  const [status, setStatus] = useState<'all' | 'ready' | 'processing' | 'failed'>('all');
+  const [confirm, setConfirm] = useState<string | null>(null);
 
-  const filteredDocs = documents.filter((doc) => {
-    const q = (searchQuery || '').trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      (doc.name ? doc.name.toLowerCase().includes(q) : false) ||
-      (doc.file_type ? doc.file_type.toLowerCase().includes(q) : false);
+  const docs = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    let list = p.documents.filter((d) => {
+      if (needle && !d.name.toLowerCase().includes(needle)) return false;
+      if (type !== 'all' && d.file_type !== type) return false;
+      if (status === 'ready') return d.processing_status === 'ready';
+      if (status === 'failed') return d.processing_status === 'failed';
+      if (status === 'processing') return d.processing_status !== 'ready' && d.processing_status !== 'failed';
+      return true;
+    });
+    if (p.recent) list = [...list].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, p.limit ?? 12);
+    return list;
+  }, [p.documents, p.recent, p.limit, q, type, status]);
 
-    const docType = (doc.file_type || '').toLowerCase().replace(/^\./, '');
-    const currentFilter = (typeFilter || 'all').toLowerCase();
-    const matchesType = currentFilter === 'all' || docType === currentFilter;
-
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'ready' && doc.processing_status === 'ready') ||
-      (statusFilter === 'processing' && doc.processing_status !== 'ready' && doc.processing_status !== 'failed') ||
-      (statusFilter === 'failed' && doc.processing_status === 'failed');
-
-    return Boolean(matchesSearch && matchesType && matchesStatus);
-  });
-
-  const readyCount = documents.filter((d) => d.processing_status === 'ready').length;
-  const totalPages = documents.reduce((sum, d) => sum + (d.page_count || 1), 0);
+  const chip = (active: boolean) =>
+    `px-3 py-1 rounded-full text-xs border transition-colors ${active ? 'bg-white text-black border-white' : 'border-white/15 text-white/60 hover:text-white hover:border-white/30'}`;
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full bg-[#050505]">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
-        <div>
-          <h1 className="text-2xl font-display font-black text-white uppercase tracking-wider flex items-center gap-3">
-            <FileText className="w-6 h-6 text-[#F27D26]" />
-            <span>Document Repository</span>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-white/10 text-white/70 font-mono font-normal">
-              {documents.length} Files
-            </span>
-          </h1>
-          <p className="text-xs text-white/50 mt-1 font-body">
-            Manage, inspect, and perform grounded Q&A, executive summaries, and entity extractions on your files.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          {onSeedDemo && (
-            <button
-              onClick={onSeedDemo}
-              disabled={isSeeding}
-              className="px-4 py-2.5 rounded-full bg-[#141414] hover:bg-white/10 text-white/80 hover:text-white border border-white/15 text-[10px] font-bold uppercase tracking-wider flex items-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
-              title="Loads 4 documents: PDF, DOCX, TXT, MD"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#F27D26]" />
-              <span>{isSeeding ? 'Loading 4 Files...' : 'Load 4 Sample Docs'}</span>
-            </button>
-          )}
-
-          <button
-            onClick={onUploadClick}
-            className="px-5 py-2.5 rounded-full bg-[#F27D26] hover:bg-[#ff8e38] text-black text-[10px] font-bold uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Upload Document</span>
+    <div className="flex-1 overflow-y-auto">
+      <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="max-w-6xl mx-auto p-5 md:p-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">{p.title}</h1>
+            <p className="text-sm text-muted mt-1">{p.description}</p>
+          </div>
+          <button onClick={p.onUpload} className="self-start flex items-center gap-2 rounded-lg bg-accent hover:bg-accent-strong text-black text-sm font-medium px-4 py-2">
+            <Upload className="w-4 h-4" /> Upload
           </button>
         </div>
-      </div>
 
-      {/* Overview Stats Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-xl bg-[#0c0c0c] border border-white/10 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-white/5 flex items-center justify-center text-[#F27D26]">
-            <FileText className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-lg font-bold text-white font-mono">{documents.length}</div>
-            <div className="text-[9px] uppercase tracking-wider text-white/40">Total Ingested</div>
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-xl bg-[#0c0c0c] border border-white/10 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-white/5 flex items-center justify-center text-emerald-400">
-            <CheckCircle2 className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-lg font-bold text-emerald-400 font-mono">{readyCount}</div>
-            <div className="text-[9px] uppercase tracking-wider text-white/40">RAG Ready</div>
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-xl bg-[#0c0c0c] border border-white/10 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-white/5 flex items-center justify-center text-white/80">
-            <BookOpen className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-lg font-bold text-white font-mono">{totalPages}</div>
-            <div className="text-[9px] uppercase tracking-wider text-white/40">Parsed Pages</div>
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-xl bg-[#0c0c0c] border border-white/10 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-white/5 flex items-center justify-center text-[#F27D26]">
-            <Layers className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-lg font-bold text-white font-mono">
-              {documents.reduce((s, d) => s + (d.word_count || 0), 0).toLocaleString()}
+        {!p.recent && (
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name" aria-label="Filter documents by name" className="w-full bg-raised border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm placeholder-white/30 focus:outline-none focus:border-accent" />
             </div>
-            <div className="text-[9px] uppercase tracking-wider text-white/40">Indexed Words</div>
+            <div className="flex gap-1.5" role="group" aria-label="Status filter">
+              {(['all', 'ready', 'processing', 'failed'] as const).map((s) => (
+                <button key={s} onClick={() => setStatus(s)} className={chip(status === s)} aria-pressed={status === s}>{s}</button>
+              ))}
+            </div>
+            <div className="flex gap-1.5" role="group" aria-label="Type filter">
+              {['all', 'pdf', 'docx', 'txt', 'md'].map((t) => (
+                <button key={t} onClick={() => setType(t)} className={chip(type === t)} aria-pressed={type === t}>{t}</button>
+              ))}
+            </div>
           </div>
-        </div>
-      </div>
+        )}
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0a0a0a] p-3 rounded-2xl border border-white/10">
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="w-3.5 h-3.5 text-white/40 absolute left-3.5 top-3" />
-          <input
-            type="text"
-            placeholder="Search documents by title or format..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#141414] border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#F27D26] font-body"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Status Filter */}
-          <div className="flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/10 text-[10px]">
-            {['all', 'ready', 'processing'].map((status) => (
-              <button
-                key={status}
-                onClick={() => setStatusFilter(status)}
-                className={`px-2.5 py-1 rounded-lg font-bold uppercase tracking-wider transition-colors ${
-                  statusFilter === status
-                    ? 'bg-[#F27D26] text-black font-extrabold'
-                    : 'text-white/50 hover:text-white'
-                }`}
-              >
-                {status}
-              </button>
-            ))}
-          </div>
-
-          {/* Type Filter */}
-          <div className="flex items-center gap-1.5">
-            {['all', 'pdf', 'docx', 'txt', 'md'].map((type) => (
-              <button
-                key={type}
-                onClick={() => setTypeFilter(type)}
-                className={`px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                  typeFilter === type
-                    ? 'bg-white text-black shadow-sm'
-                    : 'bg-[#141414] text-white/50 hover:text-white border border-white/10'
-                }`}
-              >
-                {type}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Documents Grid */}
-      {filteredDocs.length === 0 ? (
-        <div className="py-20 text-center rounded-2xl border border-dashed border-white/15 bg-[#0a0a0a] p-8 space-y-4">
-          <FileText className="w-12 h-12 text-white/20 mx-auto" />
-          <div className="text-sm font-bold text-white uppercase tracking-wider">No documents found</div>
-          <p className="text-xs text-white/50 max-w-sm mx-auto font-body">
-            Upload your PDF, DOCX, or TXT documents, or load sample research papers to immediately start analyzing.
-          </p>
-          <div className="flex items-center justify-center gap-3 pt-2">
-            <button
-              onClick={onUploadClick}
-              className="px-5 py-2.5 rounded-full bg-[#F27D26] hover:bg-[#ff8e38] text-black text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-lg"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Upload Document</span>
-            </button>
-            {onSeedDemo && (
-              <button
-                onClick={onSeedDemo}
-                disabled={isSeeding}
-                className="px-5 py-2.5 rounded-full bg-[#161616] hover:bg-white/10 text-white text-xs font-bold uppercase tracking-wider border border-white/15 flex items-center gap-2 cursor-pointer disabled:opacity-40"
-              >
-                <Sparkles className="w-4 h-4 text-[#F27D26]" />
-                <span>{isSeeding ? 'Loading 4 Files...' : 'Load 4 Sample Docs (PDF, DOCX, TXT, MD)'}</span>
-              </button>
+        {docs.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-white/15 bg-raised/50 p-12 text-center">
+            <FileText className="w-8 h-8 mx-auto text-white/25" />
+            <h2 className="mt-3 font-medium">{p.documents.length === 0 ? 'No documents in this workspace' : 'No documents match your filters'}</h2>
+            <p className="text-sm text-muted mt-1">{p.documents.length === 0 ? 'Upload a PDF, DOCX, TXT or Markdown file to begin.' : 'Try clearing a filter.'}</p>
+            {p.documents.length === 0 && (
+              <button onClick={p.onUpload} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent hover:bg-accent-strong text-black text-sm font-medium px-4 py-2"><Upload className="w-4 h-4" /> Upload a document</button>
             )}
           </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredDocs.map((doc) => (
-            <div
-              key={doc.id}
-              className="rounded-2xl bg-[#0e0e0e] border border-white/10 hover:border-[#F27D26]/50 p-5 flex flex-col justify-between space-y-4 shadow-xl transition-all group"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-10 h-10 rounded-xl bg-[#161616] border border-white/15 flex items-center justify-center text-[#F27D26] font-mono font-bold text-xs uppercase shrink-0">
-                    {doc.file_type}
+        ) : (
+          <ul className="grid md:grid-cols-2 gap-3">
+            {docs.map((d) => {
+              const ready = d.processing_status === 'ready';
+              return (
+                <li key={d.id} className="rounded-xl border border-white/10 bg-raised hover:border-white/20 transition-colors p-4 flex flex-col gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="w-10 h-10 rounded-lg bg-white/5 flex items-center justify-center text-[10px] font-mono uppercase text-accent shrink-0">{d.file_type}</span>
+                    <div className="flex-1 min-w-0">
+                      <button onClick={() => ready && p.onOpen(d)} disabled={!ready} className="block max-w-full text-left text-sm font-medium truncate hover:text-accent disabled:hover:text-white" title={d.name}>{d.name}</button>
+                      <div className="text-xs text-muted mt-0.5">
+                        {formatBytes(d.file_size)} · {d.page_count || '–'} {d.page_count === 1 ? 'page' : 'pages'} · {d.word_count.toLocaleString()} words
+                      </div>
+                      <div className="text-xs text-muted">{d.workspace_name ? `${d.workspace_name} · ` : ''}Updated {formatDate(d.updated_at)}</div>
+                    </div>
+                    <StatusBadge doc={d} />
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteDocument(doc.id);
-                      }}
-                      className="text-white/30 hover:text-rose-400 p-1.5 rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
-                      title="Delete document"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
+                  {d.processing_status === 'failed' && (
+                    <div className="text-xs text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 flex items-start gap-2">
+                      <span className="flex-1">{d.processing_error || 'Processing failed.'}</span>
+                      <button onClick={() => p.onRetry(d)} className="inline-flex items-center gap-1 text-accent hover:underline shrink-0"><RotateCw className="w-3 h-3" /> Retry</button>
+                    </div>
+                  )}
 
-                <div className="mt-3.5">
-                  <div
-                    onClick={() => onSelectDocument(doc)}
-                    className="text-sm font-bold text-white hover:text-[#F27D26] uppercase tracking-wide transition-colors truncate cursor-pointer"
-                    title={doc.name}
-                  >
-                    {doc.name}
-                  </div>
-
-                  <div className="flex items-center gap-2 text-[10px] text-white/40 mt-1 font-mono">
-                    <span>{formatBytes(doc.file_size)}</span>
-                    <span>•</span>
-                    <span>{doc.page_count} pages</span>
-                    <span>•</span>
-                    <span>{doc.word_count?.toLocaleString()} words</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Status and Primary Action */}
-              <div className="pt-3.5 border-t border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`text-[8px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider flex items-center gap-1 ${
-                      doc.processing_status === 'ready'
-                        ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
-                        : doc.processing_status === 'failed'
-                        ? 'bg-rose-950/60 text-rose-400 border border-rose-500/30'
-                        : 'bg-amber-950/60 text-amber-400 border border-amber-500/30 animate-pulse'
-                    }`}
-                  >
-                    {doc.processing_status === 'ready' && <CheckCircle2 className="w-2.5 h-2.5" />}
-                    {doc.processing_status === 'failed' && <AlertCircle className="w-2.5 h-2.5" />}
-                    {doc.processing_status !== 'ready' && doc.processing_status !== 'failed' && (
-                      <Clock className="w-2.5 h-2.5 animate-spin" />
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <button disabled={!ready} onClick={() => p.onChat(d)} className="inline-flex items-center gap-1.5 rounded-md bg-accent/15 text-accent hover:bg-accent/25 disabled:opacity-40 px-2.5 py-1.5"><MessageSquare className="w-3.5 h-3.5" /> Ask</button>
+                    <button disabled={!ready} onClick={() => p.onOpen(d)} className="inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5"><Eye className="w-3.5 h-3.5" /> Read</button>
+                    <button disabled={!ready} onClick={() => p.onSummarize(d)} className="inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5"><Sparkles className="w-3.5 h-3.5" /> Summary</button>
+                    <button disabled={!ready} onClick={() => p.onInsights(d)} className="inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5"><Lightbulb className="w-3.5 h-3.5" /> Insights</button>
+                    <button disabled={!ready} onClick={() => p.onExtract(d)} className="inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5"><ScanText className="w-3.5 h-3.5" /> Entities</button>
+                    <button disabled={!ready} onClick={() => p.onQuiz(d)} className="inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5"><HelpCircle className="w-3.5 h-3.5" /> Quiz</button>
+                    <span className="flex-1" />
+                    <button onClick={() => p.onDownload(d)} title="Download original" aria-label={`Download ${d.name}`} className="p-1.5 rounded-md text-muted hover:text-white hover:bg-white/10"><Download className="w-4 h-4" /></button>
+                    {confirm === d.id ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <button onClick={() => { p.onDelete(d.id); setConfirm(null); }} className="px-2 py-1 rounded bg-danger text-black font-medium">Delete</button>
+                        <button onClick={() => setConfirm(null)} className="px-2 py-1 rounded bg-white/10">Cancel</button>
+                      </span>
+                    ) : (
+                      <button onClick={() => setConfirm(d.id)} title="Delete" aria-label={`Delete ${d.name}`} className="p-1.5 rounded-md text-muted hover:text-danger hover:bg-white/10"><Trash2 className="w-4 h-4" /></button>
                     )}
-                    <span>{doc.processing_status}</span>
-                  </span>
-                  <span className="text-[10px] text-white/40 font-mono">{formatDate(doc.created_at)}</span>
-                </div>
-
-                {/* Primary Work Buttons: Chat & Reader */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => {
-                      if (onChatWithDocument) {
-                        onChatWithDocument(doc);
-                      } else {
-                        onSelectDocument(doc);
-                      }
-                    }}
-                    className="py-2 px-3 rounded-xl bg-[#F27D26] hover:bg-[#ff8e38] text-black text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm transition-all"
-                    title="Launch grounded Q&A with this document"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>Chat With Doc</span>
-                  </button>
-
-                  <button
-                    onClick={() => onSelectDocument(doc)}
-                    className="py-2 px-3 rounded-xl bg-[#181818] hover:bg-white/15 text-white text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 border border-white/15 transition-all"
-                    title="Open document in side-by-side reader"
-                  >
-                    <Eye className="w-3.5 h-3.5 text-[#F27D26]" />
-                    <span>Read Pages</span>
-                  </button>
-                </div>
-
-                {/* Secondary AI Analysis Actions */}
-                <div className="grid grid-cols-4 gap-1.5 pt-1 text-[9px] font-bold uppercase tracking-wider">
-                  <button
-                    onClick={() => onSummarize(doc)}
-                    className="py-1.5 px-1 rounded-lg bg-[#141414] text-white/60 hover:text-white hover:bg-white/10 border border-white/10 text-center transition-colors"
-                    title="Executive Summary"
-                  >
-                    Summary
-                  </button>
-                  <button
-                    onClick={() => onInsights(doc)}
-                    className="py-1.5 px-1 rounded-lg bg-[#141414] text-white/60 hover:text-[#F27D26] hover:bg-white/10 border border-white/10 text-center transition-colors"
-                    title="Key Themes & Findings"
-                  >
-                    Insights
-                  </button>
-                  <button
-                    onClick={() => onExtract(doc)}
-                    className="py-1.5 px-1 rounded-lg bg-[#141414] text-white/60 hover:text-white hover:bg-white/10 border border-white/10 text-center transition-colors"
-                    title="Extract Entities"
-                  >
-                    Entities
-                  </button>
-                  <button
-                    onClick={() => onQuiz(doc)}
-                    className="py-1.5 px-1 rounded-lg bg-[#141414] text-white/60 hover:text-[#F27D26] hover:bg-white/10 border border-white/10 text-center transition-colors"
-                    title="Reading Quiz"
-                  >
-                    Quiz
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </motion.div>
     </div>
   );
 };
-

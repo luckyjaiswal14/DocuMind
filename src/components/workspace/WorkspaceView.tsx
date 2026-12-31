@@ -1,3 +1,4 @@
+import type { Citation as SourceCitation } from '../../types';
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -47,8 +48,9 @@ interface WorkspaceViewProps {
   onOpenExtractModal: (doc: DocumentItem) => void;
   strictMode: boolean;
   onToggleStrictMode: () => void;
-  onSeedDemo?: () => void;
-  isSeeding?: boolean;
+  activeConversationId: string | null;
+  /** Called when the server created or updated a conversation, so the sidebar list can refresh. */
+  onConversationChanged: (conv?: Conversation) => void;
 }
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
@@ -64,18 +66,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onOpenExtractModal,
   strictMode,
   onToggleStrictMode,
-  onSeedDemo,
-  isSeeding,
+  activeConversationId,
+  onConversationChanged,
 }) => {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
+  // The sidebar owns the conversation list; this view only shows the active thread.
+  const [localConversationId, setLocalConversationId] = useState<string | null>(activeConversationId);
+  const activeConversation = localConversationId ? ({ id: localConversationId, title: '' } as Conversation) : null;
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputQuery, setInputQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [streamingText, setStreamingText] = useState<string>('');
   const [streamingStatus, setStreamingStatus] = useState<string>('');
-  const [isClearingChats, setIsClearingChats] = useState<boolean>(false);
-  const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
   
   // Chat Scope: 'all' (simultaneously search all docs in workspace) or 'single' (search only a particular document)
   const [chatScopeMode, setChatScopeMode] = useState<'all' | 'single'>('all');
@@ -86,7 +87,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [inspectorMessage, setInspectorMessage] = useState<Message | null>(null);
   const [readerDocument, setReaderDocument] = useState<DocumentItem | null>(null);
   const [readerPage, setReaderPage] = useState<number>(1);
-  const [highlightExcerpt, setHighlightExcerpt] = useState<string>('');
+  const [reference, setReference] = useState<SourceCitation>();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -115,17 +116,19 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   }, [documents, chatScopeMode, singleDocId]);
 
+  // Follow the sidebar's selection (null = a fresh, unsaved conversation).
   useEffect(() => {
-    if (workspace?.id) {
-      loadConversations(workspace.id);
-    }
-  }, [workspace?.id]);
+    setLocalConversationId(activeConversationId);
+  }, [activeConversationId]);
 
   useEffect(() => {
-    if (activeConversation?.id) {
-      loadMessages(activeConversation.id);
+    if (localConversationId) {
+      loadMessages(localConversationId);
+    } else {
+      setMessages([]);
+      setInspectorMessage(null);
     }
-  }, [activeConversation?.id]);
+  }, [localConversationId]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -137,23 +140,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       setReaderDocument(documents[0]);
     }
   }, [documents, readerDocument]);
-
-  const loadConversations = async (wsId: string) => {
-    try {
-      const convs = await api.getConversations(wsId);
-      setConversations(convs);
-      if (convs.length > 0 && !activeConversation) {
-        setActiveConversation(convs[0]);
-      } else if (convs.length === 0) {
-        // Create initial conversation
-        const newConv = await api.createConversation(wsId, 'Research Discussion');
-        setConversations([newConv]);
-        setActiveConversation(newConv);
-      }
-    } catch (err) {
-      console.error('Failed to load conversations:', err);
-    }
-  };
 
   const loadMessages = async (convId: string) => {
     try {
@@ -168,58 +154,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
-  const handleNewConversation = async () => {
-    if (!workspace) return;
-    try {
-      const conv = await api.createConversation(workspace.id, 'New Grounded Thread');
-      setConversations((prev) => [conv, ...prev]);
-      setActiveConversation(conv);
-      setMessages([]);
-      setInspectorMessage(null);
-    } catch (err) {
-      console.error('Failed to create conversation:', err);
-    }
-  };
-
-  const handleClearWorkspaceChats = async () => {
-    if (!workspace) return;
-    setIsClearingChats(true);
-    try {
-      await api.clearWorkspaceConversations(workspace.id);
-      const fresh = await api.createConversation(workspace.id, 'Research Discussion');
-      setConversations([fresh]);
-      setActiveConversation(fresh);
-      setMessages([]);
-      setInspectorMessage(null);
-      setShowClearConfirm(false);
-    } catch (err: any) {
-      console.error('Failed to clear workspace chats:', err);
-    } finally {
-      setIsClearingChats(false);
-    }
-  };
-
-  const handleDeleteSingleConversation = async (convId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    try {
-      await api.deleteConversation(convId);
-      const remaining = conversations.filter((c) => c.id !== convId);
-      if (remaining.length === 0 && workspace) {
-        const fresh = await api.createConversation(workspace.id, 'Research Discussion');
-        setConversations([fresh]);
-        setActiveConversation(fresh);
-        setMessages([]);
-      } else {
-        setConversations(remaining);
-        if (activeConversation?.id === convId) {
-          setActiveConversation(remaining[0]);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to delete conversation:', err);
-    }
-  };
-
   const handleSendMessage = async (queryText?: string) => {
     const query = queryText || inputQuery;
     if (!query.trim() || isLoading || !workspace) return;
@@ -227,46 +161,53 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     setInputQuery('');
     setIsLoading(true);
     setStreamingText('');
-    setStreamingStatus('Searching sources...');
+    setStreamingStatus('Searching your documents…');
 
-    // Optimistic user message
     const tempUserMsg: Message = {
       id: `temp_${Date.now()}`,
-      conversation_id: activeConversation?.id || '',
+      conversation_id: localConversationId || '',
       role: 'user',
       content: query.trim(),
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, tempUserMsg]);
 
-    // Effective document filtering: either single doc, or all workspace documents simultaneously
-    const docIdsToSend =
-      chatScopeMode === 'single' && singleDocId ? [singleDocId] : undefined;
+    // Scope: one selected document, or every processed document in the workspace.
+    const docIdsToSend = chatScopeMode === 'single' && singleDocId ? [singleDocId] : undefined;
 
     try {
-      const assistantMessage = await api.sendMessage({
-        conversationId: activeConversation?.id || '',
+      const result = await api.sendMessage({
+        conversationId: localConversationId || undefined,
         workspaceId: workspace.id,
         query: query.trim(),
         documentIds: docIdsToSend,
         strictMode,
+        onStatus: (status) => setStreamingStatus(status),
+        onMeta: ({ conversation }) => {
+          if (conversation) {
+            setLocalConversationId(conversation.id);
+            onConversationChanged(conversation);
+          }
+        },
         onChunk: (chunk) => {
           setStreamingStatus('');
           setStreamingText((prev) => prev + chunk);
         },
       });
 
-      setMessages((prev) => [...prev.filter((m) => m.id !== tempUserMsg.id), tempUserMsg, assistantMessage]);
-      setInspectorMessage(assistantMessage);
-      setStreamingText('');
-      setStreamingStatus('');
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== tempUserMsg.id),
+        result.userMessage || tempUserMsg,
+        result.message,
+      ]);
+      setInspectorMessage(result.message);
+      onConversationChanged();
     } catch (err: any) {
-      console.error('Chat error:', err);
       const errMsg: Message = {
         id: `err_${Date.now()}`,
-        conversation_id: activeConversation?.id || '',
+        conversation_id: localConversationId || '',
         role: 'assistant',
-        content: `Error: ${err.message || "Could not complete request. Please verify your Gemini API key."}`,
+        content: `**Could not complete the request.** ${err?.message || 'Please try again.'}`,
         evidenceStrength: 'insufficient',
         created_at: new Date().toISOString(),
       };
@@ -278,12 +219,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
-  const handleCitationClick = (docId: string, pageNumber: number, quotedText?: string) => {
-    const doc = documents.find((d) => d.id === docId) || documents[0];
+  const handleCitationClick = (docId: string, pageNumber: number, citation?: SourceCitation) => {
+    const doc = documents.find((d) => d.id === docId);
+    if (!doc) { window.alert('Source unavailable. Check access or refresh your library.'); return; }
     if (doc) {
       setReaderDocument(doc);
       setReaderPage(pageNumber);
-      if (quotedText) setHighlightExcerpt(quotedText);
+      setReference(citation);
       setRightPanelTab('reader');
     }
   };
@@ -296,7 +238,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   ];
 
   return (
-    <div className="flex-1 flex overflow-hidden w-full h-[calc(100vh-4rem)] bg-[#050505]">
+    <div className="flex-1 flex overflow-hidden w-full h-full bg-[#050505]">
       {/* ========================================================================= */}
       {/* LEFT PANEL: Documents Library & Scope Selection (w-80) */}
       {/* ========================================================================= */}
@@ -382,7 +324,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <FileText className="w-8 h-8 text-white/20 mx-auto mb-2" />
               <div className="font-bold text-white uppercase tracking-wider">Workspace is clean</div>
               <p className="text-[11px] text-white/50 mt-1 font-body">
-                No documents found. Upload your files or load 4 sample documents (PDF, DOCX, TXT, MD) anytime.
+                Upload a PDF, DOCX, TXT or Markdown file to start asking questions.
               </p>
               <div className="flex flex-col gap-2 mt-4">
                 <button
@@ -391,16 +333,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 >
                   Upload Document
                 </button>
-                {onSeedDemo && (
-                  <button
-                    onClick={onSeedDemo}
-                    disabled={isSeeding}
-                    className="w-full py-2 rounded-full bg-[#F27D26] hover:bg-[#ff8e38] text-black text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    <span>{isSeeding ? 'Loading...' : 'Load Sample Docs (PDF, DOCX, TXT, MD)'}</span>
-                  </button>
-                )}
               </div>
             </div>
           ) : (
@@ -454,7 +386,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onDeleteDocument(doc.id);
+                        if (window.confirm(`Delete "${doc.name}"? Its file and search index will be removed.`)) onDeleteDocument(doc.id);
                       }}
                       className="text-white/30 hover:text-rose-400 p-1 rounded-lg hover:bg-white/5 transition-colors cursor-pointer shrink-0"
                       title="Delete document"
@@ -522,57 +454,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           )}
         </div>
 
-        {/* Bottom Threads Switcher */}
-        <div className="p-4 border-t border-white/10 bg-[#080808]">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-bold text-white/40 uppercase tracking-[0.2em]">
-              Threads ({conversations.length})
-            </span>
-            <div className="flex items-center gap-2">
-              {conversations.length > 0 && (
-                <button
-                  onClick={() => setShowClearConfirm(true)}
-                  className="text-[10px] text-rose-400 hover:text-rose-300 hover:underline font-bold uppercase tracking-wider cursor-pointer"
-                  title="Clear all past chats for this workspace"
-                >
-                  Clear
-                </button>
-              )}
-              <button
-                onClick={handleNewConversation}
-                className="text-[10px] text-[#F27D26] hover:underline font-bold uppercase tracking-wider cursor-pointer"
-              >
-                + New
-              </button>
-            </div>
-          </div>
-          <div className="max-h-28 overflow-y-auto space-y-1">
-            {conversations.map((conv) => (
-              <div
-                key={conv.id}
-                className={`group flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors uppercase tracking-wide font-medium ${
-                  activeConversation?.id === conv.id
-                    ? 'bg-white text-black font-bold'
-                    : 'text-white/60 hover:bg-white/5 hover:text-white'
-                }`}
-              >
-                <button
-                  onClick={() => setActiveConversation(conv)}
-                  className="flex-1 text-left truncate pr-1"
-                >
-                  {conv.title}
-                </button>
-                <button
-                  onClick={(e) => handleDeleteSingleConversation(conv.id, e)}
-                  className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-500 transition-opacity text-white/40"
-                  title="Delete thread"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
 
       {/* ========================================================================= */}
@@ -583,7 +464,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         <div className="h-12 border-b border-white/10 bg-[#0a0a0a] px-6 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <span className="text-xs font-bold uppercase tracking-wider text-white">
-              {activeConversation?.title || 'RESEARCH THREAD'}
+              {localConversationId ? 'Conversation' : 'New conversation'}
             </span>
             <span className="text-[10px] text-white/40 font-mono">
               ({messages.length} msgs)
@@ -656,16 +537,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             >
               <ShieldCheck className="w-3 h-3 text-emerald-400" />
               <span>Strict: {strictMode ? 'ON' : 'OFF'}</span>
-            </button>
-
-            {/* Clear Past Chats Button */}
-            <button
-              onClick={() => setShowClearConfirm(true)}
-              className="text-[9px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border border-rose-500/30 text-rose-400 hover:text-rose-200 hover:bg-rose-950/40 flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Clear all past chats in this workspace"
-            >
-              <Trash2 className="w-3 h-3" />
-              <span className="hidden sm:inline">Clear Chats</span>
             </button>
           </div>
         </div>
@@ -772,11 +643,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       <div className="mt-3.5 p-3 rounded-xl bg-[#14100c] border border-[#F27D26]/40 text-xs">
                         <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F27D26] mb-1.5">
                           <Calculator className="w-3.5 h-3.5" />
-                          <span>Deterministic Arithmetic Check</span>
+                          <span>Arithmetic recomputed</span>
                         </div>
                         {msg.calculations.map((calc, i) => (
                           <div key={i} className="text-[11px] font-mono text-white/90">
                             {calc.expression} = <span className="text-[#F27D26] font-bold">{calc.calculatedResult}</span>
+                            {calc.isConsistent === false && (
+                              <span className="ml-2 text-rose-400">(answer stated {calc.statedResult})</span>
+                            )}
+                            {calc.operandsInSources === false && (
+                              <span className="ml-2 text-amber-400">(some numbers not found verbatim in sources)</span>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -807,7 +684,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           <button
                             key={cite.id}
                             onClick={() =>
-                              handleCitationClick(cite.document_id, cite.page_number, cite.quoted_text)
+                              handleCitationClick(cite.document_id, cite.page_number, cite)
                             }
                             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 hover:bg-[#F27D26]/20 border border-white/15 hover:border-[#F27D26]/40 text-[10px] text-white hover:text-[#F27D26] transition-all"
                           >
@@ -858,7 +735,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 {streamingText && (
                   <div className="prose prose-invert prose-xs max-w-none font-body">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {streamingText}
+                      {streamingText.replace(/\s*\[S\d+(?:\s*[,;]\s*S\d+)*\]/gi, '')}
                     </ReactMarkdown>
                   </div>
                 )}
@@ -941,9 +818,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
           <div className="flex items-center justify-between text-[10px] text-white/40 mt-2.5 px-2 font-mono uppercase tracking-wider">
             <span>
-              DocuMind validates claims against document excerpts before answering.
+              Answers are checked against the cited passages but can still be wrong. Open a source to confirm.
             </span>
-            <span className="text-[#F27D26]">pgvector RAG</span>
+            <span className="text-[#F27D26]">hybrid search</span>
           </div>
         </div>
       </div>
@@ -985,69 +862,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             <EvidenceInspector
               selectedMessage={inspectorMessage}
               documents={documents}
-              onNavigateToPage={(docId, pNum) => {
-                const doc = documents.find((d) => d.id === docId) || documents[0];
-                if (doc) {
-                  setReaderDocument(doc);
-                  setReaderPage(pNum);
-                  setRightPanelTab('reader');
-                }
-              }}
+              onNavigateToPage={handleCitationClick}
             />
           ) : (
             <DocumentReader
+              key={[readerDocument?.id,readerPage,reference?.id].join('/')}
               document={readerDocument}
               initialPage={readerPage}
-              highlightText={highlightExcerpt}
+              citation={reference?.document_id===readerDocument?.id && reference?.page_number===readerPage ? reference : undefined}
             />
           )}
         </div>
       </div>
-
-      {/* Clear Past Chats Confirmation Modal */}
-      {showClearConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-2xl bg-[#0e0e0e] border border-rose-500/30 p-6 shadow-2xl">
-            <div className="w-10 h-10 rounded-xl bg-rose-950/50 border border-rose-500/40 flex items-center justify-center text-rose-400 mb-4">
-              <Trash2 className="w-5 h-5" />
-            </div>
-            <h3 className="font-display font-bold text-base text-white uppercase tracking-wider mb-2">
-              Clear Workspace Chat History?
-            </h3>
-            <p className="text-xs text-white/60 leading-relaxed mb-6 font-body">
-              Are you sure you want to delete all past conversations and messages in{' '}
-              <span className="text-white font-bold">{workspace?.name || 'this workspace'}</span>?
-              This action cannot be undone.
-            </p>
-            <div className="flex items-center justify-end gap-3">
-              <button
-                onClick={() => setShowClearConfirm(false)}
-                disabled={isClearingChats}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-white/60 hover:text-white hover:bg-white/10 transition-colors uppercase tracking-wider cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleClearWorkspaceChats}
-                disabled={isClearingChats}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-rose-950/50 transition-all cursor-pointer"
-              >
-                {isClearingChats ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Clearing...</span>
-                  </>
-                ) : (
-                  <>
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Yes, Clear All Chats</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -1,61 +1,58 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Anton', 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --color-ink: #050505;          /* app background */
+  --color-surface: #0c0c0d;      /* sidebar, panels */
+  --color-raised: #131315;       /* cards */
+  --color-raised-2: #1a1a1d;     /* hover / inputs */
+  --color-accent: #bca6ff;
+  --color-accent-strong: #cbbaff;
+  --color-muted: #9a9aa3;
+  --color-success: #3fb97f;
+  --color-warning: #d4a24a;
+  --color-danger: #e5606b;
+}
+
 @layer base {
+  html, body, #root { height: 100%; }
   body {
-    font-family: 'Inter', sans-serif;
-    background-color: #050505;
-    color: #ffffff;
+    font-family: var(--font-sans);
+    background-color: var(--color-ink);
+    color: #f4f4f5;
+    -webkit-font-smoothing: antialiased;
   }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  ::selection { background: var(--color-accent); color: #000; }
 }
 
-.font-display {
-  font-family: 'Anton', sans-serif;
-  letter-spacing: 0.02em;
-}
+.font-display { font-family: var(--font-display); letter-spacing: 0.02em; }
+.font-body { font-family: var(--font-sans); }
+.tight-spacing { letter-spacing: -0.04em; }
+.border-ink { border-color: rgba(255, 255, 255, 0.12); }
+.border-ink-strong { border-color: rgba(255, 255, 255, 0.22); }
+.border-accent { border-color: var(--color-accent); }
+.bg-accent { background-color: var(--color-accent); }
+.text-accent { color: var(--color-accent); }
 
-.font-body {
-  font-family: 'Inter', sans-serif;
-}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
 
-.tight-spacing {
-  letter-spacing: -0.04em;
-}
-
-.border-ink {
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
-.border-ink-strong {
-  border-color: rgba(255, 255, 255, 0.22);
-}
-
-.border-accent {
-  border-color: #F27D26;
-}
-
-.bg-accent {
-  background-color: #F27D26;
-}
-
-.text-accent {
-  color: #F27D26;
-}
-
-/* Custom modern scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: #050505;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #F27D26;
+/* Respect users who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

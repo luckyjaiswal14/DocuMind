@@ -15,7 +15,7 @@ import { Citation, Message, DocumentItem } from '../../types';
 interface EvidenceInspectorProps {
   selectedMessage: Message | null;
   documents: DocumentItem[];
-  onNavigateToPage: (docId: string, pageNumber: number) => void;
+  onNavigateToPage: (docId: string, pageNumber: number, citation?: import("../../types").Citation) => void;
 }
 
 export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
@@ -126,8 +126,10 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
                   <span className="truncate max-w-[160px]">{calc.originalEvidence}</span>
                   <button
                     onClick={() => {
-                      const doc = documents.find((d) => d.name === calc.documentName);
-                      if (doc) onNavigateToPage(doc.id, calc.pageNumber);
+                      const matches = citations?.filter(c=>c.document_name===calc.documentName && c.page_number===calc.pageNumber && c.quoted_text.includes(calc.originalEvidence) && calc.originalEvidence);
+                      if(matches?.length!==1) return window.alert('Needs review · No unique citation.');
+                      const [source]=matches;
+                      onNavigateToPage(source.document_id,source.page_number,source);
                     }}
                     className="text-[#F27D26] hover:underline flex items-center gap-1 font-bold uppercase"
                   >
@@ -178,8 +180,10 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
                           </span>
                           <button
                             onClick={() => {
-                              const doc = documents.find((d) => d.name === claim.documentName);
-                              if (doc && claim.pageNumber) onNavigateToPage(doc.id, claim.pageNumber);
+                              const matches = citations?.filter(c=>c.document_name===claim.documentName && c.page_number===claim.pageNumber && c.source_tag===claim.citationId && claim.citationId);
+                      if(matches?.length!==1) return window.alert('Needs review · No unique citation.');
+                      const [source]=matches;
+                      onNavigateToPage(source.document_id,source.page_number,source);
                             }}
                             className="hover:underline flex items-center gap-1 font-bold uppercase tracking-wider"
                           >
@@ -229,7 +233,7 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
                       </span>
                     )}
                     <button
-                      onClick={() => onNavigateToPage(cite.document_id, cite.page_number)}
+                      onClick={() => onNavigateToPage(cite.document_id, cite.page_number, cite)}
                       className="text-[#F27D26] hover:underline font-bold uppercase tracking-wider flex items-center gap-1 ml-auto"
                     >
                       <span>Open in Reader</span>

@@ -1,0 +1,262 @@
+:root {
+  --base: #f4f5fa;
+  --panel: white;
+  --fg: #212332;
+  --dim: #575d70;
+  --edge: #dfe1ea;
+  --lav: #ebe6ff;
+  --purple: #58409d;
+  --green: #176749;
+}
+:root[data-mode="Dark"] {
+  color-scheme: dark;
+  --base: #16171c;
+  --panel: #212229;
+  --fg: #f4f3fb;
+  --dim: #babac9;
+  --edge: #393a43;
+  --lav: #403558;
+  --purple: #cfbaff;
+  --green: #8fe5be;
+}
+.entry {
+  min-height: 100%;
+  background: var(--base);
+  color: var(--fg);
+  font:
+    15px/1.55 Inter,
+    system-ui;
+}
+.private {
+  height: calc(100dvh - 66px);
+  color: white;
+  color-scheme: dark;
+  background: #15151a;
+}
+.entry > header,
+.frame nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: var(--panel);
+  padding: 0 5%;
+  height: 66px;
+  border-bottom: 1px solid var(--edge);
+}
+.brand {
+  margin-right: auto;
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: -0.8px;
+}
+.entry > header svg,
+.frame svg,
+.hero svg {
+  display: inline-block;
+  width: 17px;
+  height: 17px;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.brand svg {
+  width: 27px !important;
+  height: 27px !important;
+  color: var(--purple);
+}
+.entry > main {
+  max-width: 1380px;
+  margin: auto;
+  padding: 3vw;
+}
+.hero {
+  text-align: center;
+  padding: 20px 0 44px;
+}
+.hero h1 {
+  font-size: clamp(36px, 5vw, 72px);
+  letter-spacing: -0.065em;
+  font-weight: 600;
+  line-height: 1.12;
+  margin: 14px auto;
+}
+.hero p,
+footer,
+.frame aside {
+  color: var(--dim);
+}
+.hero p {
+  font-size: 18px;
+  margin-bottom: 26px;
+}
+.frame,
+.source section {
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--panel);
+  overflow: hidden;
+  box-shadow: 0 16px 48px #16133209;
+}
+.frame nav {
+  padding: 0 20px;
+  gap: 6px;
+  overflow: auto;
+  white-space: nowrap;
+}
+.frame nav strong {
+  margin-right: auto;
+}
+.frame button,
+.entry > header select,
+.frame input,
+.frame select,
+.hero a {
+  border-radius: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background 0.15s;
+}
+.frame input,
+.frame select,
+.entry > header select {
+  border: 1px solid var(--edge);
+  max-width: 100%;
+  background: var(--panel);
+}
+.frame button:hover,
+.frame [aria-pressed="true"],
+.cite,
+mark {
+  background: var(--lav);
+  color: var(--purple);
+}
+.frame button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.entry .primary {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  background: var(--purple);
+  color: var(--panel);
+  font-weight: 600;
+  padding: 13px 20px;
+}
+.desk {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  min-height: 450px;
+}
+.expanded {
+  grid-template-columns: 210px 1fr 36%;
+}
+.desk > aside,
+.source {
+  background: var(--base);
+  padding: 20px;
+  border-right: 1px solid var(--edge);
+}
+.desk aside button {
+  display: block;
+  text-align: left;
+  margin: 10px 0;
+}
+.entry main small {
+  font: bold 11px/1.6 monospace;
+  letter-spacing: 1px;
+  color: var(--purple);
+  display: block;
+  margin: 10px 0;
+}
+.work {
+  padding: clamp(18px, 3vw, 48px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.work h2,
+.work h3 {
+  font-size: 25px;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 20px 0;
+}
+.work h3 {
+  font-size: 31px;
+}
+.ok {
+  color: var(--green);
+}
+.work p,
+footer {
+  margin: 22px 0;
+}
+.source {
+  border-left: 1px solid var(--edge);
+  border-right: none;
+}
+.source section {
+  padding: 26px;
+  margin-top: 20px;
+  border-radius: 5px;
+}
+.source p {
+  white-space: pre-wrap;
+  font-family: Georgia, serif;
+  line-height: 1.7;
+}
+.source button {
+  padding: 8px;
+}
+mark {
+  box-shadow: 0 2px var(--purple);
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+footer {
+  text-align: center;
+  font-size: 13px;
+}
+@media (max-width: 950px) {
+  .desk,
+  .expanded {
+    grid-template-columns: 1fr;
+  }
+  .desk aside {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 8px;
+  }
+  .desk aside small {
+    display: none !important;
+  }
+  .desk aside button {
+    margin: 0;
+  }
+  .frame nav strong {
+    display: none;
+  }
+  .frame nav {
+    padding: 0 6px;
+  }
+  .hero {
+    padding: 24px 8px;
+  }
+  .hero p {
+    font-size: 16px;
+  }
+  .entry > header {
+    gap: 10px;
+  }
+  .source.mobileOpen {
+    position: fixed;
+    inset: 0;
+    overflow: auto;
+    z-index: 5;
+  }
+}

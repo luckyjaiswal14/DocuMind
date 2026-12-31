@@ -12,21 +12,6 @@ export type EvidenceStrength = 'strong' | 'limited' | 'insufficient';
 
 export type RetrievalScope = 'workspace' | 'selected' | 'document';
 
-export interface UserProfile {
-  id: string;
-  email: string;
-  display_name?: string;
-  avatar_url?: string;
-  role?: string;
-  created_at?: string;
-}
-
-export interface AuthResponse {
-  user: UserProfile;
-  token?: string;
-  message?: string;
-}
-
 export interface Workspace {
   id: string;
   user_id?: string;
@@ -58,6 +43,8 @@ export interface DocumentChunk {
   metadata: {
     document_name: string;
     section?: string;
+    start?: number;
+    end?: number;
     heading?: string;
     file_type?: string;
   };
@@ -69,6 +56,9 @@ export interface DocumentChunk {
 export interface DocumentItem {
   id: string;
   workspace_id: string;
+  workspace_name?: string;
+  chunks_total?: number;
+  chunks_embedded?: number;
   user_id?: string;
   name: string;
   file_path?: string;
@@ -85,7 +75,10 @@ export interface DocumentItem {
 }
 
 export interface Citation {
+  anchor?: import("./evidence").Anchor;
   id: string;
+  /** Source tag the model used in the answer text, e.g. "S1". */
+  source_tag?: string;
   message_id?: string;
   document_id: string;
   document_name: string;
@@ -109,6 +102,12 @@ export interface ClaimVerification {
 export interface NumericalCalculation {
   expression: string;
   calculatedResult: string;
+  /** The total the answer claimed, when the answer stated one. */
+  statedResult?: string;
+  /** true when the stated total equals the recomputed total. */
+  isConsistent?: boolean;
+  /** true when every operand appears verbatim in the retrieved evidence. */
+  operandsInSources?: boolean;
   sourceNumbers: string[];
   originalEvidence: string;
   documentName: string;
@@ -141,7 +140,6 @@ export interface Message {
   conversation_id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
-  metadata?: Record<string, any>;
   citations?: Citation[];
   evidenceStrength?: EvidenceStrength;
   verification?: VerificationResult;
@@ -154,6 +152,8 @@ export interface Message {
 export interface Conversation {
   id: string;
   workspace_id: string;
+  workspace_name?: string;
+  last_message_preview?: string;
   user_id?: string;
   title: string;
   message_count?: number;
@@ -220,4 +220,31 @@ export interface RAGSearchOptions {
   semanticWeight?: number;
   keywordWeight?: number;
   conversationHistory?: Array<{ role: string; content: string }>;
+}
+
+export interface DashboardStats {
+  documents: number;
+  workspaces: number;
+  conversations: number;
+  processedRecently: number;
+  ready: number;
+  processing: number;
+  failed: number;
+}
+
+export interface ActivityItem {
+  id: string;
+  kind: 'upload' | 'processed' | 'failed' | 'analysis';
+  label: string;
+  workspace?: string;
+  at: string;
+  document_id?: string;
+}
+
+export interface SearchHit {
+  document_id: string;
+  document_name: string;
+  page_number: number;
+  snippet: string;
+  score: number;
 }

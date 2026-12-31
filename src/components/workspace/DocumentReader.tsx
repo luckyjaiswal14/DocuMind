@@ -1,3 +1,4 @@
+import {resolve} from '../../evidence';
 import React, { useState, useEffect } from 'react';
 import {
   FileText,
@@ -17,14 +18,14 @@ import { formatBytes } from '../../lib/utils';
 interface DocumentReaderProps {
   document: DocumentItem | null;
   initialPage?: number;
-  highlightText?: string;
+  citation?: import("../../types").Citation;
   onClose?: () => void;
 }
 
 export const DocumentReader: React.FC<DocumentReaderProps> = ({
   document,
   initialPage = 1,
-  highlightText,
+  citation,
   onClose,
 }) => {
   const [pages, setPages] = useState<DocumentPage[]>([]);
@@ -59,7 +60,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
     }
   };
 
-  const activePageData = pages.find((p) => p.page_number === currentPage) || pages[0];
+  const activePageData = pages.find((p) => p.page_number === currentPage && p.document_id === document?.id);
   const totalPagesCount = Math.max(pages.length, document?.page_count || 1);
 
   const handlePrevPage = () => {
@@ -73,7 +74,14 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
   // Text highlighting logic for citation excerpt or search query
   const renderHighlightedContent = (text: string) => {
     if (!text) return '';
-    const term = (searchQuery || '').trim() || (highlightText || '').trim();
+    const term = searchQuery.trim();
+    if (!term && citation && currentPage === initialPage) {
+      const a = citation.anchor;
+      const parts = a && a.version===document?.id && a.page===currentPage && a.quote===citation.quoted_text &&
+        resolve(pages.map(p=>({version:p.document_id,page:p.page_number,text:p.content})),a);
+      if (!parts) return <span role="alert">Needs review · Exact citation unavailable. No passage selected.</span>;
+      return <>{parts[0]}<mark ref={node=>{node?.scrollIntoView({block:"center"})}}>{parts[1]}</mark>{parts[2]}</>;
+    }
     if (!term || term.length < 3) return text;
 
     const parts = text.split(new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'));
@@ -199,7 +207,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
             <div className="whitespace-pre-wrap font-body text-white/80 leading-relaxed">
               {activePageData?.content
                 ? renderHighlightedContent(activePageData.content)
-                : 'No textual content extracted on this page.'}
+                : 'Page unavailable or access restricted.'}
             </div>
           </div>
         )}

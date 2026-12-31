@@ -176,7 +176,7 @@ export const DocumentComparatorModal: React.FC<DocumentComparatorModalProps> = (
           <div className="mx-6 mt-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center gap-2.5">
             <Info className="w-4 h-4 shrink-0" />
             <span>
-              The comparison matrix requires at least two processed documents. Upload another file or click "Load Sample Docs" to compare multiple documents.
+              The comparison matrix requires at least two processed documents. Upload another file and wait for it to finish processing.
             </span>
           </div>
         )}

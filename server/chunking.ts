@@ -1,6 +1,6 @@
-import crypto from 'crypto';
-import { DocumentChunk, DocumentItem } from '../src/types';
-import { ParsedDocument, ParsedPage } from './document-parser';
+import crypto from "crypto";
+import type { DocumentChunk } from "../src/types.js";
+import type { ParsedDocument } from "./document-parser.js";
 
 export interface ChunkingOptions {
   maxWordsPerChunk?: number;
@@ -14,101 +14,40 @@ export interface ChunkingOptions {
 export function chunkDocument(
   doc: ParsedDocument,
   documentId: string,
-  options: ChunkingOptions = {}
+  options: ChunkingOptions = {},
 ): DocumentChunk[] {
-  const maxWords = options.maxWordsPerChunk || 250;
-  const overlap = options.overlapWords || 40;
+  const limit = Math.max(1, options.maxWordsPerChunk ?? 250);
+  const overlap = Math.min(limit - 1, Math.max(0, options.overlapWords ?? 40));
   const chunks: DocumentChunk[] = [];
-  let chunkIndex = 0;
-
   for (const page of doc.pages) {
-    const pageText = page.content.trim();
-    if (!pageText) continue;
-
-    // Split page into paragraphs/sections
-    const paragraphs = pageText.split(/\n\s*\n/).filter(p => p.trim().length > 0);
-    
-    let currentWords: string[] = [];
-    let currentSectionHeading = `Page ${page.pageNumber}`;
-
-    for (const paragraph of paragraphs) {
-      const trimmedPara = paragraph.trim();
-
-      // Check for heading pattern (short line, ends without period, or markdown #)
-      if (
-        (trimmedPara.startsWith('#') || (trimmedPara.length < 75 && !trimmedPara.endsWith('.'))) &&
-        trimmedPara.split('\n').length <= 2
-      ) {
-        currentSectionHeading = trimmedPara.replace(/^#+\s*/, '');
-      }
-
-      const paraWords = trimmedPara.split(/\s+/).filter(Boolean);
-
-      if (currentWords.length + paraWords.length > maxWords && currentWords.length > 0) {
-        const chunkContent = currentWords.join(' ');
-        
-        chunks.push({
-          id: crypto.randomUUID(),
-          document_id: documentId,
-          page_number: page.pageNumber,
-          chunk_index: chunkIndex,
-          content: chunkContent,
-          token_count: Math.round(currentWords.length * 1.3),
-          metadata: {
-            document_name: doc.name,
-            section: currentSectionHeading,
-            heading: currentSectionHeading,
-            file_type: doc.fileType,
-          },
-        });
-
-        chunkIndex++;
-
-        // Carry forward overlap words for context continuity
-        const overlapSlice = currentWords.slice(-overlap);
-        currentWords = [...overlapSlice, ...paraWords];
-      } else {
-        currentWords.push(...paraWords);
-      }
-    }
-
-    // Flush remaining words on this page
-    if (currentWords.length > 0) {
-      const chunkContent = currentWords.join(' ');
+    // Preserve whitespace and repeated phrases by retaining original UTF-16 positions.
+    const words = Array.from(page.content.matchAll(/\S+/gu));
+    const headings = Array.from(page.content.matchAll(/^#+[ \t]+(.+)$/gm));
+    for (let i = 0; i < words.length; i += limit - overlap) {
+      const last = words[Math.min(words.length, i + limit) - 1];
+      const start = words[i].index!;
+      const end = last.index! + last[0].length;
+      const heading =
+        headings.filter((h) => h.index! <= start).pop()?.[1] ||
+        "Page " + page.pageNumber;
       chunks.push({
         id: crypto.randomUUID(),
         document_id: documentId,
         page_number: page.pageNumber,
-        chunk_index: chunkIndex,
-        content: chunkContent,
-        token_count: Math.round(currentWords.length * 1.3),
+        chunk_index: chunks.length,
+        content: page.content.slice(start, end),
+        token_count: Math.round(Math.min(limit, words.length - i) * 1.3),
         metadata: {
           document_name: doc.name,
-          section: currentSectionHeading,
-          heading: currentSectionHeading,
+          section: heading,
+          heading,
           file_type: doc.fileType,
+          start,
+          end,
         },
       });
-      chunkIndex++;
+      if (i + limit >= words.length) break;
     }
   }
-
-  // Safety fallback if no chunks produced
-  if (chunks.length === 0) {
-    chunks.push({
-      id: crypto.randomUUID(),
-      document_id: documentId,
-      page_number: 1,
-      chunk_index: 0,
-      content: doc.pages[0]?.content || '[Empty Document]',
-      token_count: 50,
-      metadata: {
-        document_name: doc.name,
-        section: 'Overview',
-        file_type: doc.fileType,
-      },
-    });
-  }
-
   return chunks;
 }

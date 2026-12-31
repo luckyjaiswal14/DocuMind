@@ -1,6 +1,7 @@
-import {
-  AuthResponse,
+import type {
+  ActivityItem,
   Conversation,
+  DashboardStats,
   DocumentComparison,
   DocumentInsight,
   DocumentItem,
@@ -9,423 +10,251 @@ import {
   EntityExtractionResult,
   Message,
   QuizQuestion,
-  UserProfile,
+  SearchHit,
   Workspace,
 } from '../types';
+import { supabase } from '../lib/supabase';
 
-async function safeJson<T = any>(res: Response): Promise<T> {
-  const text = await res.text();
-  try {
-    return text ? JSON.parse(text) : ({} as T);
-  } catch (err) {
-    if (!res.ok) {
-      throw new Error(`Server error ${res.status}: ${text.slice(0, 100)}`);
-    }
-    throw new Error(`Malformed response from server: ${text.slice(0, 100)}`);
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
   }
 }
 
-async function fetchWithRetry(
-  input: RequestInfo | URL,
-  init?: RequestInit,
-  maxRetries = 3
-): Promise<Response> {
-  let lastError: any;
-  const token = typeof window !== 'undefined' ? localStorage.getItem('documind_auth_token') : null;
-  const customInit = { ...(init || {}) };
+async function authHeader(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
+}
 
-  if (token) {
-    customInit.headers = {
-      ...(customInit.headers || {}),
-      Authorization: `Bearer ${token}`,
-    };
+async function readError(res: Response): Promise<ApiError> {
+  const text = await res.text();
+  let message = `Request failed (${res.status})`;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed?.error) message = parsed.error;
+  } catch {
+    // Vercel platform errors (timeouts, 413) are plain text/HTML.
+    if (res.status === 504) message = 'The server took too long to respond. Please try again.';
+    else if (res.status === 413) message = 'The request was too large.';
   }
+  return new ApiError(res.status, message);
+}
 
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    try {
-      const res = await fetch(input, customInit);
-      return res;
-    } catch (err: any) {
-      lastError = err;
-      if (attempt < maxRetries - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 350 * Math.pow(1.5, attempt)));
-      }
-    }
+async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { ...(await authHeader()), ...(init.headers as Record<string, string>) };
+  if (init.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError(0, 'Network error. Check your connection and try again.');
   }
-  throw lastError;
+  if (res.status === 401) {
+    await supabase.auth.signOut();
+  }
+  if (!res.ok) throw await readError(res);
+  return (await res.json()) as T;
+}
+
+const post = <T = any>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+const patch = <T = any>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+
+const MIME: Record<string, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  txt: 'text/plain',
+  md: 'text/markdown',
+};
+/** Browsers report inconsistent MIME types (e.g. '' for .md); derive from the extension so bucket rules always match. */
+const contentTypeFor = (file: File) => MIME[file.name.split('.').pop()?.toLowerCase() || ''] || 'application/octet-stream';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export interface ChatResult {
+  message: Message;
+  userMessage?: Message;
+  conversation?: Conversation;
+  retrieval?: { usedVectorSearch: boolean; sources: number };
 }
 
 export const api = {
-  // Workspaces
+  // ---- workspaces
   async getWorkspaces(): Promise<Workspace[]> {
-    const res = await fetchWithRetry('/api/workspaces');
-    if (!res.ok) throw new Error('Failed to fetch workspaces');
-    const data = await safeJson(res);
-    return data.workspaces || [];
+    return (await request('/workspaces')).workspaces || [];
   },
-
   async createWorkspace(name: string, description?: string): Promise<Workspace> {
-    const res = await fetchWithRetry('/api/workspaces', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, description }),
-    });
-    if (!res.ok) throw new Error('Failed to create workspace');
-    const data = await safeJson(res);
-    return data.workspace;
+    return (await post('/workspaces', { name, description })).workspace;
   },
-
+  async renameWorkspace(id: string, name: string): Promise<Workspace> {
+    return (await patch(`/workspaces/${id}`, { name })).workspace;
+  },
   async deleteWorkspace(id: string): Promise<void> {
-    const res = await fetchWithRetry(`/api/workspaces/${id}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error('Failed to delete workspace');
+    await request(`/workspaces/${id}`, { method: 'DELETE' });
   },
 
-  // Documents
+  // ---- dashboard
+  async getDashboard(): Promise<{
+    stats: DashboardStats;
+    recentDocuments: DocumentItem[];
+    recentConversations: Conversation[];
+    activity: ActivityItem[];
+  }> {
+    return request('/dashboard');
+  },
+
+  // ---- documents
   async getDocuments(workspaceId?: string): Promise<DocumentItem[]> {
-    const url = workspaceId ? `/api/documents?workspaceId=${workspaceId}` : '/api/documents';
-    const res = await fetchWithRetry(url);
-    if (!res.ok) throw new Error('Failed to fetch documents');
-    const data = await safeJson(res);
-    return data.documents || [];
+    return (await request(workspaceId ? `/documents?workspaceId=${workspaceId}` : '/documents')).documents || [];
   },
-
   async getDocument(id: string): Promise<DocumentItem & { pages: DocumentPage[]; chunk_count: number }> {
-    const res = await fetchWithRetry(`/api/documents/${id}`);
-    if (!res.ok) throw new Error('Failed to fetch document');
-    const data = await safeJson(res);
-    return data.document;
+    return (await request(`/documents/${id}`)).document;
   },
-
-  async uploadDocument(file: File, workspaceId: string): Promise<DocumentItem> {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('workspaceId', workspaceId);
-
-    const res = await fetchWithRetry('/api/documents/upload', {
-      method: 'POST',
-      body: formData,
-    });
-    if (!res.ok) {
-      const err = await safeJson(res).catch(() => ({ error: 'Failed to upload document' }));
-      throw new Error(err.error || 'Failed to upload document');
-    }
-    const data = await safeJson(res);
-    return data.document;
+  async getDocumentDownloadUrl(id: string): Promise<string> {
+    return (await request(`/documents/${id}/download-url`)).url;
   },
-
   async deleteDocument(id: string): Promise<void> {
-    const res = await fetchWithRetry(`/api/documents/${id}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error('Failed to delete document');
+    await request(`/documents/${id}`, { method: 'DELETE' });
+  },
+  /** Continue/finish server-side ingestion. Idempotent. */
+  async processDocument(id: string): Promise<{ document: DocumentItem; more: boolean }> {
+    return post(`/documents/${id}/process`, {});
   },
 
-  // Conversations & Chat
-  async getConversations(workspaceId: string): Promise<Conversation[]> {
-    const res = await fetchWithRetry(`/api/conversations?workspaceId=${workspaceId}`);
-    if (!res.ok) throw new Error('Failed to fetch conversations');
-    const data = await safeJson(res);
-    return data.conversations || [];
+  /**
+   * Direct-to-storage upload (bypasses the ~4.5 MB Vercel body limit), then drives ingestion
+   * until the document is ready or failed. `onUpdate` fires with every real status change.
+   */
+  async uploadDocument(
+    file: File,
+    workspaceId: string,
+    onUpdate?: (doc: DocumentItem) => void
+  ): Promise<DocumentItem> {
+    const { document, upload } = await post('/documents/upload-url', {
+      workspaceId,
+      filename: file.name,
+      size: file.size,
+    });
+    onUpdate?.(document);
+
+    const { error } = await supabase.storage
+      .from('documents')
+      .uploadToSignedUrl(upload.path, upload.token, file, { contentType: contentTypeFor(file) });
+    if (error) {
+      await api.deleteDocument(document.id).catch(() => undefined);
+      throw new ApiError(0, `Upload failed: ${error.message}`);
+    }
+
+    return api.finishProcessing(document.id, onUpdate);
   },
 
+  async finishProcessing(id: string, onUpdate?: (doc: DocumentItem) => void): Promise<DocumentItem> {
+    for (let i = 0; i < 120; i++) {
+      const { document, more } = await api.processDocument(id);
+      onUpdate?.(document);
+      if (!more || document.processing_status === 'ready' || document.processing_status === 'failed') return document;
+      await sleep(1000);
+    }
+    throw new ApiError(0, 'Processing is taking unusually long. It will resume when you reopen DocuMind.');
+  },
+
+  // ---- conversations & chat
+  async getConversations(workspaceId?: string): Promise<Conversation[]> {
+    return (await request(workspaceId ? `/conversations?workspaceId=${workspaceId}` : '/conversations')).conversations || [];
+  },
   async createConversation(workspaceId: string, title?: string): Promise<Conversation> {
-    const res = await fetchWithRetry('/api/conversations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspaceId, title }),
-    });
-    if (!res.ok) throw new Error('Failed to create conversation');
-    const data = await safeJson(res);
-    return data.conversation;
+    return (await post('/conversations', { workspaceId, title })).conversation;
   },
-
-  async getMessages(conversationId: string): Promise<Message[]> {
-    const res = await fetchWithRetry(`/api/conversations/${conversationId}/messages`);
-    if (!res.ok) throw new Error('Failed to fetch messages');
-    const data = await safeJson(res);
-    return data.messages || [];
+  async renameConversation(id: string, title: string): Promise<void> {
+    await patch(`/conversations/${id}`, { title });
   },
-
   async deleteConversation(id: string): Promise<void> {
-    const res = await fetchWithRetry(`/api/conversations/${id}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error('Failed to delete conversation');
+    await request(`/conversations/${id}`, { method: 'DELETE' });
+  },
+  async getMessages(conversationId: string): Promise<Message[]> {
+    return (await request(`/conversations/${conversationId}/messages`)).messages || [];
   },
 
-  async clearWorkspaceConversations(workspaceId: string): Promise<void> {
-    const res = await fetchWithRetry(`/api/workspaces/${workspaceId}/conversations`, {
-      method: 'DELETE',
-    });
-    if (!res.ok) throw new Error('Failed to clear workspace chats');
-  },
-
+  /** Streams a grounded answer over SSE. The server creates the conversation if none is given. */
   async sendMessage(params: {
-    conversationId: string;
+    conversationId?: string;
     workspaceId: string;
     query: string;
     documentIds?: string[];
     strictMode?: boolean;
     onChunk?: (text: string) => void;
-  }): Promise<Message> {
-    const { conversationId, workspaceId, query, documentIds, strictMode, onChunk } = params;
-
-    if (onChunk) {
-      const response = await fetchWithRetry('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          conversationId,
-          workspaceId,
-          query,
-          documentIds,
-          strictMode,
-          stream: true,
-        }),
-      });
-
-      if (!response.ok) {
-        const err = await safeJson(response).catch(() => ({ error: 'Failed to send message' }));
-        throw new Error(err.error || 'Failed to send message');
-      }
-
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
-      let finalMessage: Message | null = null;
-
-      if (reader) {
-        let buffer = '';
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n\n');
-          buffer = lines.pop() || '';
-
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              try {
-                const data = JSON.parse(line.slice(6));
-                if (data.type === 'chunk') {
-                  onChunk(data.text);
-                } else if (data.type === 'done') {
-                  finalMessage = data.message;
-                }
-              } catch (e) {
-                // Ignore parse errors
-              }
-            }
-          }
-        }
-      }
-
-      if (finalMessage) return finalMessage;
-    }
-
-    const res = await fetchWithRetry('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        conversationId,
-        workspaceId,
-        query,
-        documentIds,
-        strictMode,
-        stream: false,
-      }),
-    });
-
-    if (!res.ok) {
-      const err = await safeJson(res).catch(() => ({ error: 'Failed to send message' }));
-      throw new Error(err.error || 'Failed to send message');
-    }
-
-    const data = await safeJson(res);
-    return data.message;
-  },
-
-  // Document Intelligence
-  async summarize(documentId: string): Promise<DocumentSummary> {
-    const res = await fetchWithRetry('/api/summarize', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ documentId }),
-    });
-    if (!res.ok) throw new Error('Failed to summarize document');
-    const data = await safeJson(res);
-    return data.summary;
-  },
-
-  async compare(documentIdA: string, documentIdB: string): Promise<DocumentComparison> {
-    const res = await fetchWithRetry('/api/compare', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ documentIdA, documentIdB }),
-    });
-    if (!res.ok) throw new Error('Failed to compare documents');
-    const data = await safeJson(res);
-    return data.comparison;
-  },
-
-  async extract(documentId: string): Promise<EntityExtractionResult> {
-    const res = await fetchWithRetry('/api/extract', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ documentId }),
-    });
-    if (!res.ok) throw new Error('Failed to extract entities');
-    return await safeJson(res);
-  },
-
-  async quiz(documentId: string): Promise<QuizQuestion[]> {
-    const res = await fetchWithRetry('/api/quiz', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ documentId }),
-    });
-    if (!res.ok) throw new Error('Failed to generate quiz');
-    const data = await safeJson(res);
-    return data.questions || [];
-  },
-
-  async insights(documentId: string): Promise<DocumentInsight> {
-    const res = await fetchWithRetry('/api/insights', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ documentId }),
-    });
-    if (!res.ok) throw new Error('Failed to generate insights');
-    const data = await safeJson(res);
-    return data.insights;
-  },
-
-  async seedDemoDocuments(workspaceId: string): Promise<DocumentItem[]> {
-    const res = await fetchWithRetry('/api/seed', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspaceId }),
-    });
-    if (!res.ok) throw new Error('Failed to seed demo documents');
-    const data = await safeJson(res);
-    return data.documents || [];
-  },
-
-  async getHealth() {
-    const res = await fetchWithRetry('/api/health');
-    return await safeJson(res);
-  },
-
-  // Authentication & Users
-  async socialLogin(provider: 'google', email?: string, name?: string): Promise<AuthResponse> {
-    const { supabase } = await import('../lib/supabase');
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: provider,
-      options: {
-        redirectTo: window.location.origin,
-      },
-    });
-
-    if (error) {
-      throw new Error(`Failed to sign in with ${provider}: ${error.message}`);
-    }
-
-    // signInWithOAuth initiates a redirect, so the function will not return a resolved user immediately.
-    // The main App component will need to capture the session on redirect.
-    // We return a dummy response here just to satisfy the type, but the page will redirect.
-    return { user: { id: '', email: '', display_name: '', role: 'Researcher', created_at: '' }, token: '' };
-  },
-
-  
-  async resetPassword(email: string): Promise<void> {
-    const { supabase } = await import('../lib/supabase');
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin + '/reset-password',
-    });
-    if (error) throw new Error(error.message);
-  },
-async login(email: string, password?: string): Promise<AuthResponse> {
-    const { supabase } = await import('../lib/supabase');
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password: password || '',
-    });
-
-    if (error || !data.user || !data.session) {
-      throw new Error(error?.message || 'Login failed');
-    }
-
-    const userProfile: UserProfile = {
-      id: data.user.id,
-      email: data.user.email || '',
-      display_name: data.user.user_metadata?.name || data.user.user_metadata?.full_name || data.user.email?.split('@')[0],
-      role: 'Researcher',
-      created_at: data.user.created_at,
-    };
-
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('documind_auth_token', data.session.access_token);
-      localStorage.setItem('documind_user', JSON.stringify(userProfile));
-    }
-
-    return { user: userProfile, token: data.session.access_token };
-  },
-
-  async signup(email: string, password?: string, name?: string): Promise<AuthResponse> {
-    const { supabase } = await import('../lib/supabase');
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password: password || '',
-      options: {
-        data: {
-          name: name || email.split('@')[0],
-        }
-      }
-    });
-
-    if (error || !data.user) {
-      throw new Error(error?.message || 'Sign up failed');
-    }
-    
-    // Supabase returns session on auto-confirm
-    const session = data.session;
-    const userProfile: UserProfile = {
-      id: data.user.id,
-      email: data.user.email || '',
-      display_name: name || data.user.user_metadata?.name || data.user.email?.split('@')[0],
-      role: 'Researcher',
-      created_at: data.user.created_at,
-    };
-
-    if (session && typeof window !== 'undefined') {
-      localStorage.setItem('documind_auth_token', session.access_token);
-      localStorage.setItem('documind_user', JSON.stringify(userProfile));
-      return { user: userProfile, token: session.access_token };
-    }
-    
-    return { user: userProfile, token: '' };
-  },
-
-  async getMe(): Promise<UserProfile | null> {
+    onStatus?: (status: string) => void;
+    onMeta?: (meta: { conversation?: Conversation; userMessage?: Message }) => void;
+  }): Promise<ChatResult> {
+    const { onChunk, onStatus, onMeta, ...body } = params;
+    const headers = { 'Content-Type': 'application/json', ...(await authHeader()) };
+    let res: Response;
     try {
-      const res = await fetchWithRetry('/api/auth/me');
-      if (!res.ok) return null;
-      const data = await safeJson(res);
-      return data.user || null;
+      res = await fetch('/api/chat', { method: 'POST', headers, body: JSON.stringify({ ...body, stream: true }) });
     } catch {
-      return null;
+      throw new ApiError(0, 'Network error. Check your connection and try again.');
     }
+    if (res.status === 401) await supabase.auth.signOut();
+    if (!res.ok) throw await readError(res);
+    if (!res.body) throw new ApiError(0, 'Streaming is not supported by this browser.');
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let result: ChatResult | null = null;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
+      for (const evt of events) {
+        if (!evt.startsWith('data: ')) continue;
+        let data: any;
+        try {
+          data = JSON.parse(evt.slice(6));
+        } catch {
+          continue;
+        }
+        if (data.type === 'meta') onMeta?.(data);
+        else if (data.type === 'status') onStatus?.(data.message);
+        else if (data.type === 'chunk') onChunk?.(data.text);
+        else if (data.type === 'error') throw new ApiError(502, data.error || 'The request failed.');
+        else if (data.type === 'done') result = data;
+      }
+    }
+    if (!result) throw new ApiError(0, 'The connection was interrupted before the answer finished.');
+    return result;
   },
 
-  async logout(): Promise<void> {
-    try {
-      await fetchWithRetry('/api/auth/logout', { method: 'POST' });
-    } finally {
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('documind_auth_token');
-        localStorage.removeItem('documind_user');
-      }
-      try {
-        const { supabase } = await import('../lib/supabase');
-        await supabase.auth.signOut();
-      } catch (err) {
-        // ignore
-      }
-    }
+  async search(workspaceId: string, q: string): Promise<SearchHit[]> {
+    return (await request(`/search?workspaceId=${workspaceId}&q=${encodeURIComponent(q)}`)).hits || [];
+  },
+
+  // ---- intelligence (server caches results; pass force to regenerate)
+  async summarize(documentId: string, force = false): Promise<DocumentSummary> {
+    return (await post('/summarize', { documentId, force })).result;
+  },
+  async compare(documentIdA: string, documentIdB: string, force = false): Promise<DocumentComparison> {
+    return (await post('/compare', { documentIdA, documentIdB, force })).result;
+  },
+  async extract(documentId: string, force = false): Promise<EntityExtractionResult> {
+    return (await post('/extract', { documentId, force })).result;
+  },
+  async quiz(documentId: string, force = false): Promise<QuizQuestion[]> {
+    return (await post('/quiz', { documentId, force })).result;
+  },
+  async insights(documentId: string, force = false): Promise<DocumentInsight> {
+    return (await post('/insights', { documentId, force })).result;
+  },
+
+  async runDiagnostics(): Promise<{ ok: boolean; checks: Array<{ name: string; ok: boolean; detail: string }> }> {
+    return post('/diagnostics', {});
+  },
+
+  async getHealth(): Promise<{ status: string; geminiConfigured: boolean; supabaseConfigured: boolean }> {
+    const res = await fetch('/api/health');
+    return res.json();
   },
 };

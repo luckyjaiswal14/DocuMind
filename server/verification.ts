@@ -1,278 +1,329 @@
-import {
+import type {
   Citation,
   ClaimVerification,
   DocumentConflict,
   EvidenceStrength,
   NumericalCalculation,
   VerificationResult,
-} from '../src/types';
-import { RetrievedEvidence } from './retrieval';
-import { getGeminiClient, GEMINI_MODELS } from './gemini';
-import { ANSWER_VERIFICATION_PROMPT } from './prompts';
+} from '../src/types.js';
+import type { RetrievedEvidence } from './retrieval.js';
+import { config } from './config.js';
+import { generateContentSafe, GEMINI_MODELS } from './gemini.js';
+import { ANSWER_VERIFICATION_PROMPT } from './prompts.js';
 
+// ------------------------------------------------------------------ arithmetic
 /**
- * Extracts and deterministically evaluates arithmetic expressions mentioned in the answer or evidence
+ * Evaluates + - * / and parentheses without eval()/Function(). Returns NaN on anything else.
  */
-export function extractAndVerifyCalculations(
-  answer: string,
-  evidence: RetrievedEvidence[]
-): NumericalCalculation[] {
-  const calculations: NumericalCalculation[] = [];
-  
-  // Regex to match arithmetic equations like: "$10,000 + $15,000 + $20,000 = $45,000" or "50 * 12 = 600"
-  const mathRegex = /([$€£]?\s*[\d,]+(?:\.\d+)?(?:\s*[\+\-\*\/]\s*[$€£]?\s*[\d,]+(?:\.\d+)?)+)\s*=\s*([$€£]?\s*[\d,]+(?:\.\d+)?)/g;
-  
-  let match;
-  while ((match = mathRegex.exec(answer)) !== null) {
-    const rawExpr = match[1];
-    const statedResult = match[2];
+export function safeEvaluate(expr: string): number {
+  const tokens = expr.replace(/\s+/g, '').match(/\d+(?:\.\d+)?|[()+\-*/]/g);
+  if (!tokens || tokens.join('') !== expr.replace(/\s+/g, '')) return NaN;
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const next = () => tokens[pos++];
 
-    try {
-      // Clean expression to raw numbers and operators
-      const cleanExpr = rawExpr.replace(/[$€£,]/g, '').trim();
-      
-      // Safe deterministic math evaluation (only digits, +, -, *, /, ., parens)
-      if (/^[0-9\.\+\-\*\/\s\(\)]+$/.test(cleanExpr)) {
-        // eslint-disable-next-line no-eval
-        const calculated = Function(`'use strict'; return (${cleanExpr})`)();
-        const numResult = Number(calculated);
-
-        // Find supporting evidence chunk containing the source numbers
-        const sourceDoc = evidence[0]?.chunk.metadata.document_name || 'Document';
-        const sourcePage = evidence[0]?.chunk.page_number || 1;
-        const numbers = rawExpr.match(/[\d,]+(?:\.\d+)?/g) || [];
-
-        calculations.push({
-          expression: rawExpr.trim(),
-          calculatedResult: numResult.toLocaleString('en-US'),
-          sourceNumbers: numbers,
-          originalEvidence: `Source: ${sourceDoc} · Page ${sourcePage}`,
-          documentName: sourceDoc,
-          pageNumber: sourcePage,
-        });
-      }
-    } catch (e) {
-      // Ignore evaluation errors
+  function primary(): number {
+    const t = next();
+    if (t === undefined) return NaN;
+    if (t === '(') {
+      const v = additive();
+      if (next() !== ')') return NaN;
+      return v;
     }
+    if (t === '-') return -primary();
+    if (t === '+') return primary();
+    return Number(t);
   }
-
-  return calculations;
+  function multiplicative(): number {
+    let v = primary();
+    while (peek() === '*' || peek() === '/') v = next() === '*' ? v * primary() : v / primary();
+    return v;
+  }
+  function additive(): number {
+    let v = multiplicative();
+    while (peek() === '+' || peek() === '-') v = next() === '+' ? v + multiplicative() : v - multiplicative();
+    return v;
+  }
+  const result = additive();
+  return pos === tokens.length ? result : NaN;
 }
 
+const parseNumber = (s: string) => Number(s.replace(/[$€£,\s]/g, ''));
+
 /**
- * Detects conflicts between retrieved documents
+ * Finds "a + b + c = d" statements in the answer, recomputes them deterministically, and checks
+ * (a) the stated total is right and (b) each operand really appears in the retrieved evidence.
  */
-export function detectDocumentConflicts(
-  evidence: RetrievedEvidence[],
-  answer: string
-): DocumentConflict[] {
-  const conflicts: DocumentConflict[] = [];
-
-  // Group evidence by document
-  const docMap = new Map<string, RetrievedEvidence[]>();
-  for (const e of evidence) {
-    const docName = e.chunk.metadata.document_name;
-    if (!docMap.has(docName)) docMap.set(docName, []);
-    docMap.get(docName)!.push(e);
-  }
-
-  if (docMap.size < 2) return conflicts;
-
-  const docNames = Array.from(docMap.keys());
-  
-  // Check for explicit conflicting terms in the answer
-  if (
-    /conflict|disagree|differs|discrepancy|whereas|on the other hand/i.test(answer) &&
-    docNames.length >= 2
-  ) {
-    const docA = docNames[0];
-    const docB = docNames[1];
-    const chunksA = docMap.get(docA) || [];
-    const chunksB = docMap.get(docB) || [];
-
-    conflicts.push({
-      topic: 'Reported Data Discrepancy',
-      documentA: docA,
-      statementA: chunksA[0]?.chunk.content.slice(0, 150) + '...',
-      pageA: chunksA[0]?.chunk.page_number || 1,
-      documentB: docB,
-      statementB: chunksB[0]?.chunk.content.slice(0, 150) + '...',
-      pageB: chunksB[0]?.chunk.page_number || 1,
-      summary: `Discrepancy identified between "${docA}" and "${docB}".`,
+export function extractAndVerifyCalculations(answer: string, evidence: RetrievedEvidence[]): NumericalCalculation[] {
+  const out: NumericalCalculation[] = [];
+  const re = /([$€£]?\s*[\d,]+(?:\.\d+)?(?:\s*[+\-*/]\s*[$€£]?\s*[\d,]+(?:\.\d+)?)+)\s*=\s*([$€£]?\s*[\d,]+(?:\.\d+)?)/g;
+  const evidenceText = evidence.map((e) => e.chunk.content).join('\n');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(answer)) !== null) {
+    const raw = m[1].trim();
+    const clean = raw.replace(/[$€£,]/g, '');
+    const computed = safeEvaluate(clean);
+    if (!Number.isFinite(computed)) continue;
+    const stated = parseNumber(m[2]);
+    const operands = raw.match(/[\d,]+(?:\.\d+)?/g) || [];
+    const first = evidence.find((e) => operands.some((o) => e.chunk.content.includes(o))) || evidence[0];
+    out.push({
+      expression: raw,
+      calculatedResult: computed.toLocaleString('en-US', { maximumFractionDigits: 6 }),
+      statedResult: m[2].trim(),
+      isConsistent: Math.abs(computed - stated) < 1e-6 * Math.max(1, Math.abs(computed)),
+      operandsInSources: operands.every((o) => evidenceText.includes(o)),
+      sourceNumbers: operands,
+      originalEvidence: first ? `Source: ${first.chunk.metadata.document_name} · Page ${first.chunk.page_number}` : 'No source found',
+      documentName: first?.chunk.metadata.document_name || 'Document',
+      pageNumber: first?.chunk.page_number || 1,
     });
   }
-
-  return conflicts;
+  return out;
 }
 
-/**
- * Extracts citations from answer text [Doc: "Name", Page: X] and matches with retrieved chunks
- */
-export function extractCitations(
-  answer: string,
-  evidence: RetrievedEvidence[]
-): Citation[] {
-  const citations: Citation[] = [];
-  const citationPattern = /\[Doc:\s*"?([^",\]]+)"?,\s*Page:\s*(\d+)\]/gi;
-  
-  let match;
-  const seenKeys = new Set<string>();
+// -------------------------------------------------------------------- citations
+const TAG_RE = /\[(S\d+(?:\s*[,;]\s*S\d+)*)\]/gi;
 
-  while ((match = citationPattern.exec(answer)) !== null) {
-    const docName = match[1].trim();
-    const pageNum = parseInt(match[2], 10);
-    const key = `${docName}_${pageNum}`;
-
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      
-      // Match with retrieved evidence chunk
-      const dName = (docName || '').toLowerCase();
-      const matchingEvidence = evidence.find(
-        e => {
-          const chunkDocName = (e.chunk?.metadata?.document_name || '').toLowerCase();
-          return (chunkDocName.includes(dName) || dName.includes(chunkDocName)) &&
-                 e.chunk.page_number === pageNum;
-        }
-      ) || evidence[0];
-
-      if (matchingEvidence) {
-        citations.push({
-          id: `cit_${Date.now()}_${citations.length + 1}`,
-          document_id: matchingEvidence.chunk.document_id,
-          document_name: matchingEvidence.chunk.metadata.document_name,
-          page_number: pageNum,
-          chunk_id: matchingEvidence.chunk.id,
-          quoted_text: matchingEvidence.chunk.content.slice(0, 240) + '...',
-          relevance_score: matchingEvidence.score,
-          confidence: Math.round(matchingEvidence.score * 100),
-        });
-      }
+/** Tags like [S1] or [S1, S3] -> ["S1","S3"] in order of first appearance. */
+export function extractTags(text: string): string[] {
+  const tags: string[] = [];
+  let m: RegExpExecArray | null;
+  const re = new RegExp(TAG_RE.source, 'gi');
+  while ((m = re.exec(text)) !== null) {
+    for (const t of m[1].split(/[,;]/)) {
+      const tag = t.trim().toUpperCase();
+      if (!tags.includes(tag)) tags.push(tag);
     }
   }
-
-  // If answer cited sources without exact tag format or no citations were extracted,
-  // associate the top relevant retrieved evidence chunks
-  if (citations.length === 0 && evidence.length > 0 && !isRefusalAnswer(answer)) {
-    const topEvidence = evidence.slice(0, 3);
-    for (const e of topEvidence) {
-      if (e.score >= 0.25) {
-        citations.push({
-          id: `cit_auto_${Date.now()}_${citations.length + 1}`,
-          document_id: e.chunk.document_id,
-          document_name: e.chunk.metadata.document_name,
-          page_number: e.chunk.page_number,
-          chunk_id: e.chunk.id,
-          quoted_text: e.chunk.content.slice(0, 240) + '...',
-          relevance_score: e.score,
-          confidence: Math.round(e.score * 100),
-        });
-      }
-    }
-  }
-
-  return citations;
+  return tags;
 }
 
-/**
- * Checks if answer is a refusal
- */
 export function isRefusalAnswer(text: string): boolean {
   return /couldn't find sufficient evidence|insufficient evidence|not mentioned in the uploaded|unable to answer from the provided/i.test(text);
 }
 
 /**
- * Audits and verifies answer groundedness against evidence
+ * Maps [S#] tags to the real retrieved chunks. A tag that matches no retrieved chunk is DROPPED
+ * and reported as invalid: the system never invents a citation or re-points it at a different chunk.
  */
+export function extractCitations(
+  answer: string,
+  evidence: RetrievedEvidence[]
+): { citations: Citation[]; invalidTags: string[] } {
+  const byTag = new Map(evidence.map((e) => [e.tag.toUpperCase(), e]));
+  const citations: Citation[] = [];
+  const invalidTags: string[] = [];
+  for (const tag of extractTags(answer)) {
+    const e = byTag.get(tag);
+    if (!e) {
+      invalidTags.push(tag);
+      continue;
+    }
+    citations.push({
+      id: `${e.chunk.id}`,
+      source_tag: tag,
+      document_id: e.chunk.document_id,
+      document_name: e.chunk.metadata.document_name,
+      page_number: e.chunk.page_number,
+      chunk_id: e.chunk.id,
+      quoted_text: e.chunk.content,
+      anchor: e.chunk.metadata.start != null && e.chunk.metadata.end != null ? {
+        version:e.chunk.document_id, page:e.chunk.page_number, quote:e.chunk.content,
+        start:e.chunk.metadata.start, end:e.chunk.metadata.end
+      } : undefined,
+      relevance_score: e.score,
+      confidence: Math.max(0, Math.min(100, Math.round(e.score * 100))),
+    });
+  }
+  return { citations, invalidTags };
+}
+
+/** Replaces [S1] with a readable, clickable-friendly marker: [Doc name · p.3]. */
+export function renderCitationTags(answer: string, citations: Citation[]): string {
+  const map = new Map(citations.map((c) => [c.source_tag, c]));
+  return answer.replace(new RegExp(TAG_RE.source, 'gi'), (_full, group: string) => {
+    const parts = group.split(/[,;]/).map((t) => t.trim().toUpperCase());
+    const labels = parts.map((t) => {
+      const c = map.get(t);
+      return c ? `${c.document_name} · p.${c.page_number}` : null;
+    });
+    return labels.every(Boolean) ? `[${labels.join('; ')}]` : '';
+  });
+}
+
+// --------------------------------------------------------------------- conflicts
+/**
+ * Only reports a conflict when the answer itself flags one AND cites two different documents in
+ * that sentence. Nothing is inferred from unrelated chunks.
+ */
+export function detectDocumentConflicts(evidence: RetrievedEvidence[], answer: string): DocumentConflict[] {
+  const byTag = new Map(evidence.map((e) => [e.tag.toUpperCase(), e]));
+  const conflicts: DocumentConflict[] = [];
+  for (const sentence of answer.split(/(?<=[.!?])\s+/)) {
+    if (!/conflict|discrepan|contradict|disagree|differs/i.test(sentence)) continue;
+    const used = extractTags(sentence).map((t) => byTag.get(t)).filter(Boolean) as RetrievedEvidence[];
+    const a = used[0];
+    const b = used.find((u) => u.chunk.document_id !== a?.chunk.document_id);
+    if (!a || !b) continue;
+    conflicts.push({
+      topic: 'Conflicting information',
+      documentA: a.chunk.metadata.document_name,
+      statementA: a.chunk.content.slice(0, 200),
+      pageA: a.chunk.page_number,
+      documentB: b.chunk.metadata.document_name,
+      statementB: b.chunk.content.slice(0, 200),
+      pageB: b.chunk.page_number,
+      summary: sentence.replace(/\[S\d+(?:\s*[,;]\s*S\d+)*\]/gi, '').trim(),
+    });
+  }
+  return conflicts;
+}
+
+// ------------------------------------------------------------------ verification
+const STOP = new Set(['doc', 'page', 'document', 'documents', 'provided', 'source', 'sources', 'based', 'according', 'which', 'their', 'there', 'these', 'those', 'about', 'would', 'could']);
+
+function contentWords(s: string): string[] {
+  return s
+    .replace(/\[S\d+(?:\s*[,;]\s*S\d+)*\]/gi, ' ')
+    .toLowerCase()
+    .split(/[^a-z0-9$%.]+/i)
+    .map((w) => w.replace(/^\.+|\.+$/g, ''))
+    .filter((w) => w.length > 3 && !STOP.has(w));
+}
+
+/**
+ * Heuristic claim check: every substantive sentence must (1) carry a valid citation and
+ * (2) share enough vocabulary/numbers with the chunk(s) it cites. This catches uncited and
+ * clearly unsupported statements; it is NOT proof of entailment (see README "Known limitations").
+ * Set ENABLE_LLM_VERIFICATION=true to add a model-based audit on top.
+ */
+export function verifyClaimsHeuristically(answer: string, evidence: RetrievedEvidence[]) {
+  const byTag = new Map(evidence.map((e) => [e.tag.toUpperCase(), e]));
+  const sentences = answer
+    .split(/(?<=[.?!])\s+|\n+/)
+    .map((s) => s.replace(/^[\s*\-•\d.)#>]+/, '').trim())
+    .filter((s) => s.length > 25 && !/^(based on|here is|here are|in summary|the following)/i.test(s));
+
+  const claims: ClaimVerification[] = [];
+  const unsupported: string[] = [];
+
+  for (const sentence of sentences.slice(0, 12)) {
+    const cited = extractTags(sentence).map((t) => byTag.get(t)).filter(Boolean) as RetrievedEvidence[];
+    const pool = cited.length ? cited : evidence;
+    const words = contentWords(sentence);
+    if (words.length === 0) continue;
+
+    let best: { e: RetrievedEvidence; ratio: number } | null = null;
+    for (const e of pool) {
+      const text = e.chunk.content.toLowerCase();
+      const ratio = words.filter((w) => text.includes(w)).length / words.length;
+      if (!best || ratio > best.ratio) best = { e, ratio };
+    }
+    const supported = !!best && best.ratio >= 0.5 && (cited.length > 0 || best.ratio >= 0.7);
+    if (supported && best) {
+      claims.push({
+        claim: sentence,
+        isSupported: true,
+        citationId: best.e.tag,
+        documentName: best.e.chunk.metadata.document_name,
+        pageNumber: best.e.chunk.page_number,
+        quotedEvidence: best.e.chunk.content.slice(0, 200) + (best.e.chunk.content.length > 200 ? '…' : ''),
+      });
+    } else {
+      unsupported.push(sentence);
+      claims.push({
+        claim: sentence,
+        isSupported: false,
+        contradictionNote: cited.length
+          ? 'Cited source does not clearly contain this statement.'
+          : 'No citation, and no retrieved passage clearly supports this statement.',
+      });
+    }
+  }
+  return { claims, unsupported };
+}
+
+const rank: Record<EvidenceStrength, number> = { insufficient: 0, limited: 1, strong: 2 };
+const weaker = (a: EvidenceStrength, b: EvidenceStrength): EvidenceStrength => (rank[a] <= rank[b] ? a : b);
+
+async function llmAudit(answer: string, question: string, evidence: RetrievedEvidence[]) {
+  try {
+    const ctx = evidence.map((e) => `[${e.tag}] ${e.chunk.metadata.document_name} p.${e.chunk.page_number}: ${e.chunk.content}`).join('\n\n');
+    const res = await generateContentSafe({
+      model: GEMINI_MODELS.TEXT_GENERATION,
+      contents: `QUESTION:\n${question}\n\nANSWER:\n${answer}\n\nEVIDENCE:\n${ctx}`,
+      config: { systemInstruction: ANSWER_VERIFICATION_PROMPT, responseMimeType: 'application/json', temperature: 0 },
+    });
+    const parsed = JSON.parse((res.text || '{}').replace(/^```(?:json)?|```$/g, '').trim());
+    if (typeof parsed.isGrounded !== 'boolean') return null;
+    return parsed as { isGrounded: boolean; evidenceStrength: EvidenceStrength; claims?: ClaimVerification[]; unsupportedClaims?: string[]; explanation?: string };
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyAnswerGroundedness(
   question: string,
   answer: string,
-  evidence: RetrievedEvidence[]
+  evidence: RetrievedEvidence[],
+  invalidTags: string[] = []
 ): Promise<VerificationResult> {
-  // If answer is a refusal
   if (isRefusalAnswer(answer) || evidence.length === 0) {
     return {
       isGrounded: true,
       evidenceStrength: 'insufficient',
       claims: [],
       unsupportedClaims: [],
-      explanation: 'Question was appropriately refused due to lack of document evidence.',
+      explanation: 'No sufficient evidence was found in the selected documents, so no answer was asserted.',
     };
   }
 
-  // Calculate evidence score average
-  const topScores = evidence.slice(0, 3).map(e => e.score);
-  const avgScore = topScores.length > 0 ? topScores.reduce((a, b) => a + b, 0) / topScores.length : 0;
+  const { claims, unsupported } = verifyClaimsHeuristically(answer, evidence);
+  const supported = claims.filter((c) => c.isSupported).length;
+  const top = evidence.slice(0, 3).map((e) => e.score);
+  const avg = top.reduce((a, b) => a + b, 0) / Math.max(1, top.length);
 
-  // Rule-based claim extraction
-  const rawSentences = answer.split(/(?<=[.?!])\s+/).filter(s => s.trim().length > 15);
-  const sentences = rawSentences.filter(s => !/^(based on|according to|here is|the following|in summary|as stated in)/i.test(s.trim()));
-  const claims: ClaimVerification[] = [];
-  const unsupportedClaims: string[] = [];
+  let strength: EvidenceStrength;
+  if (claims.length === 0 || supported === 0) strength = 'insufficient';
+  else if (supported < claims.length * 0.7 || avg < 0.2 || invalidTags.length > 0) strength = 'limited';
+  else strength = 'strong';
 
-  for (const sentence of sentences.slice(0, 8)) {
-    // Check if sentence keywords exist in evidence
-    const cleanSentence = sentence.replace(/[\*\#\[\]\(\)\-\_]/g, ' ').trim();
-    const words = cleanSentence.toLowerCase().split(/[^a-z0-9]+/i).filter(w => w.length > 3 && !['doc', 'page', 'document', 'documents', 'provided', 'source'].includes(w));
-    let supported = false;
-    let matchingChunk = evidence[0];
+  let isGrounded = unsupported.length === 0 && invalidTags.length === 0;
+  let finalClaims = claims;
+  let finalUnsupported = unsupported;
+  let explanation =
+    strength === 'strong'
+      ? 'Every checked statement is cited and overlaps with the cited passage.'
+      : strength === 'limited'
+        ? 'Some statements are uncited or only weakly supported by the retrieved passages.'
+        : 'The retrieved passages do not clearly support this answer.';
+  if (invalidTags.length) explanation += ` Removed ${invalidTags.length} citation(s) that did not match any retrieved source.`;
 
-    for (const e of evidence) {
-      const chunkText = e.chunk.content.toLowerCase();
-      const matchCount = words.filter(w => chunkText.includes(w)).length;
-      if (words.length > 0 && matchCount / words.length >= 0.35) {
-        supported = true;
-        matchingChunk = e;
-        break;
-      }
+  if (config.llmVerification) {
+    const audit = await llmAudit(answer, question, evidence);
+    if (audit) {
+      strength = weaker(strength, audit.evidenceStrength);
+      isGrounded = isGrounded && audit.isGrounded;
+      if (audit.claims?.length) finalClaims = audit.claims;
+      if (audit.unsupportedClaims) finalUnsupported = Array.from(new Set([...unsupported, ...audit.unsupportedClaims]));
+      if (audit.explanation) explanation = audit.explanation;
     }
-
-    if (supported) {
-      claims.push({
-        claim: sentence,
-        isSupported: true,
-        documentName: matchingChunk.chunk.metadata.document_name,
-        pageNumber: matchingChunk.chunk.page_number,
-        quotedEvidence: matchingChunk.chunk.content.slice(0, 180) + '...',
-      });
-    } else {
-      unsupportedClaims.push(sentence);
-      claims.push({
-        claim: sentence,
-        isSupported: false,
-        contradictionNote: 'Could not directly verify this assertion in retrieved chunks.',
-      });
-    }
-  }
-
-  // Determine evidence strength
-  const supportedCount = claims.filter(c => c.isSupported).length;
-  let evidenceStrength: EvidenceStrength = 'strong';
-
-  if (claims.length === 0 || isRefusalAnswer(answer)) {
-    evidenceStrength = 'insufficient';
-  } else if (supportedCount === 0 && unsupportedClaims.length > 0) {
-    evidenceStrength = 'insufficient';
-  } else if (supportedCount < claims.length * 0.5 || avgScore < 0.25) {
-    evidenceStrength = 'limited';
-  } else {
-    evidenceStrength = 'strong';
   }
 
   const calculations = extractAndVerifyCalculations(answer, evidence);
-  const conflicts = detectDocumentConflicts(evidence, answer);
+  if (calculations.some((c) => c.isConsistent === false)) {
+    strength = weaker(strength, 'limited');
+    explanation += ' A stated calculation does not match its recomputed value.';
+  }
 
   return {
-    isGrounded: unsupportedClaims.length === 0,
-    evidenceStrength,
-    claims,
-    unsupportedClaims,
+    isGrounded,
+    evidenceStrength: strength,
+    claims: finalClaims,
+    unsupportedClaims: finalUnsupported,
     calculations,
-    conflicts,
-    explanation: evidenceStrength === 'strong' 
-      ? 'All key claims verified with direct document citations.'
-      : evidenceStrength === 'limited'
-      ? 'Partially grounded with limited source coverage.'
-      : 'Insufficient evidence found in uploaded documents.',
+    conflicts: detectDocumentConflicts(evidence, answer),
+    explanation,
   };
 }

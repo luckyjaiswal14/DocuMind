@@ -1,12 +1,13 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || import.meta.env.NEXT_PUBLIC_SUPABASE_URL || import.meta.env.SUPABASE_URL || '';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || import.meta.env.SUPABASE_ANON_KEY || '';
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn('Supabase URL or Anon Key is missing. Check your environment variables.');
-}
+/** The anon key is public by design; Row Level Security protects the data. Never put a service-role key here. */
+export const isSupabaseConfigured = Boolean(url && anonKey);
 
-// Fallback to avoid fatal crash on boot if env vars are misconfigured.
-// Supabase will throw a clearer error on use rather than crashing the React app immediately.
-export const supabase = createClient(supabaseUrl || 'https://placeholder.supabase.co', supabaseAnonKey || 'placeholder');
+export const supabase: SupabaseClient = createClient(
+  url || 'https://not-configured.invalid',
+  anonKey || 'not-configured',
+  { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
+);

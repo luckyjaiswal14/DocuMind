@@ -1,484 +1,457 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { useAuth } from './auth/AuthProvider';
+import { isSupabaseConfigured } from './lib/supabase';
+import { AuthScreen, ConfigMissingScreen } from './components/auth/AuthScreen';
 import { Header } from './components/layout/Header';
-import { Sidebar, ActiveTab } from './components/layout/Sidebar';
+import { Sidebar, type ActiveTab } from './components/layout/Sidebar';
 import { DashboardHome } from './components/dashboard/DashboardHome';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { DocumentLibraryView } from './components/documents/DocumentLibraryView';
 import { DocumentUploadModal } from './components/documents/DocumentUploadModal';
+import { SearchView } from './components/search/SearchView';
+import { InsightsHub } from './components/insights/InsightsHub';
 import { DocumentSummarizerModal } from './components/intelligence/DocumentSummarizerModal';
 import { DocumentComparatorModal } from './components/intelligence/DocumentComparatorModal';
 import { EntityExtractorModal } from './components/intelligence/EntityExtractorModal';
 import { QuizModal } from './components/intelligence/QuizModal';
 import { InsightsModal } from './components/intelligence/InsightsModal';
 import { NewWorkspaceModal } from './components/modals/NewWorkspaceModal';
-import { ManageWorkspacesModal } from './components/modals/ManageWorkspacesModal';
 import { SettingsModal } from './components/modals/SettingsModal';
-import { AuthModal } from './components/modals/AuthModal';
 import { api } from './services/api';
-import { Conversation, DocumentItem, UserProfile, Workspace } from './types';
+import type { Conversation, DocumentItem, Workspace } from './types';
 
-export function App() {
-  // Navigation & Workspace State
-  const [activeTab, setActiveTab] = useState<ActiveTab>('workspace');
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+const TAB_LABEL: Record<ActiveTab, string> = {
+  dashboard: 'Dashboard',
+  documents: 'All documents',
+  recent: 'Recent documents',
+  chat: 'AI chat',
+  insights: 'Insights',
+  search: 'Search',
+};
+
+const firstWorkspaceByUser = new Map<string, Promise<Workspace>>();
+const WS_KEY = 'documind.currentWorkspace'; // UI preference only; data always comes from the database.
+const isBusy = (d: DocumentItem) => d.processing_status !== 'ready' && d.processing_status !== 'failed';
+
+export default function App() {
+  const { user, loading, signOut } = useAuth();
+
+  if (!isSupabaseConfigured) return <ConfigMissingScreen />;
+  if (loading) {
+    return (
+      <div className="h-full flex items-center justify-center bg-ink text-muted">
+        <Loader2 className="w-5 h-5 animate-spin" />
+      </div>
+    );
+  }
+  if (!user) return <AuthScreen />;
+  return <Shell key={user.id} onSignOut={signOut} />;
+}
+
+function Shell({ onSignOut }: { onSignOut: () => void }) {
+  const { user } = useAuth();
+  const [tab, setTab] = useState<ActiveTab>('dashboard');
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [currentWorkspace, setCurrentWorkspace] = useState<Workspace | null>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [strictMode, setStrictMode] = useState<boolean>(true);
-  const [isSeeding, setIsSeeding] = useState<boolean>(false);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [strictMode, setStrictMode] = useState(true);
+  const [booting, setBooting] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  // User Authentication & Sync State
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
-    try {
-      const saved = localStorage.getItem('documind_user');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return null;
-  });
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
-  const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
-
-  // Modals state
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
-  const [isNewWorkspaceModalOpen, setIsNewWorkspaceModalOpen] = useState<boolean>(false);
-  const [isManageWorkspacesModalOpen, setIsManageWorkspacesModalOpen] = useState<boolean>(false);
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
-  const [isCompareModalOpen, setIsCompareModalOpen] = useState<boolean>(false);
-
-  const [activeModalDoc, setActiveModalDoc] = useState<DocumentItem | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [newWsOpen, setNewWsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [modalDoc, setModalDoc] = useState<DocumentItem | null>(null);
   const [modalType, setModalType] = useState<'summary' | 'insights' | 'quiz' | 'extract' | null>(null);
-  const [selectedDocForReader, setSelectedDocForReader] = useState<DocumentItem | null>(null);
+  const [readerDoc, setReaderDoc] = useState<DocumentItem | null>(null);
 
-  // Initial Load
-  useEffect(() => {
-    loadInitialData();
+  const driven = useRef(new Set<string>()); // documents whose ingestion this tab is already driving
+  const bump = () => setRefreshKey((k) => k + 1);
+  const flash = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 4000);
+  };
+
+  // ---------------------------------------------------------------- loading
+  const refreshWorkspaces = useCallback(async () => {
+    const list = await api.getWorkspaces();
+    setWorkspaces(list);
+    return list;
   }, []);
 
-  // Reload documents whenever workspace changes
+  const loadDocuments = useCallback(async (wsId: string) => {
+    try {
+      setDocuments(await api.getDocuments(wsId));
+    } catch (e: any) {
+      flash(e?.message || 'Could not refresh documents.');
+    }
+  }, []);
+
+  const loadConversations = useCallback(async (wsId: string) => {
+    try {
+      setConversations(await api.getConversations(wsId));
+    } catch {
+      /* non-fatal: sidebar list simply stays as is */
+    }
+  }, []);
+
   useEffect(() => {
-    if (currentWorkspace?.id) {
-      loadDocuments(currentWorkspace.id);
-      loadConversations(currentWorkspace.id);
-    }
-  }, [currentWorkspace?.id]);
-
-  // Poll only while documents are actively processing
-  const hasProcessingDocs = documents.some(
-    (d) => d.processing_status !== 'ready' && d.processing_status !== 'failed'
-  );
+    (async () => {
+      try {
+        let list = await refreshWorkspaces();
+        if (list.length === 0) {
+          // Shared promise: React StrictMode runs effects twice in dev and must not create two workspaces.
+          const uid = user?.id ?? '';
+          if (!firstWorkspaceByUser.has(uid)) firstWorkspaceByUser.set(uid, api.createWorkspace('My workspace', 'Your first workspace.'));
+          const first = await firstWorkspaceByUser.get(uid)!;
+          list = [first];
+          setWorkspaces(list);
+        }
+        const saved = localStorage.getItem(WS_KEY);
+        setCurrentWorkspace(list.find((w) => w.id === saved) || list[0]);
+      } catch (e: any) {
+        setBootError(e?.message || 'Could not load your workspaces.');
+      } finally {
+        setBooting(false);
+      }
+    })();
+  }, [refreshWorkspaces, user?.id]);
 
   useEffect(() => {
-    if (!currentWorkspace?.id || !hasProcessingDocs) return;
+    if (!currentWorkspace) return;
+    localStorage.setItem(WS_KEY, currentWorkspace.id);
+    loadDocuments(currentWorkspace.id);
+    loadConversations(currentWorkspace.id);
+  }, [currentWorkspace?.id, loadDocuments, loadConversations]);
 
-    const interval = setInterval(() => {
-      loadDocuments(currentWorkspace.id);
-    }, 2500);
+  // Real status polling: refetch while anything is processing.
+  const anyBusy = documents.some(isBusy);
+  useEffect(() => {
+    if (!currentWorkspace || !anyBusy) return;
+    const t = window.setInterval(() => loadDocuments(currentWorkspace.id), 2500);
+    return () => window.clearInterval(t);
+  }, [anyBusy, currentWorkspace?.id, loadDocuments]);
 
-    return () => clearInterval(interval);
-  }, [currentWorkspace?.id, hasProcessingDocs]);
+  // Resume ingestion for documents left unfinished (e.g. the tab was closed mid-upload).
+  useEffect(() => {
+    for (const d of documents) {
+      if (isBusy(d) && !driven.current.has(d.id)) {
+        driven.current.add(d.id);
+        api
+          .finishProcessing(d.id, onDocumentUpdate)
+          .catch(() => undefined)
+          .finally(() => driven.current.delete(d.id));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documents]);
 
-  const loadInitialData = async () => {
+  const onDocumentUpdate = useCallback((doc: DocumentItem) => {
+    driven.current.add(doc.id);
+    setDocuments((prev) => {
+      if (doc.workspace_id !== currentWorkspaceIdRef.current) return prev;
+      const exists = prev.some((d) => d.id === doc.id);
+      return exists ? prev.map((d) => (d.id === doc.id ? { ...d, ...doc } : d)) : [doc, ...prev];
+    });
+    if (doc.processing_status === 'ready' || doc.processing_status === 'failed') {
+      driven.current.delete(doc.id);
+      refreshWorkspaces().catch(() => undefined);
+      bump();
+    }
+  }, [refreshWorkspaces]);
+  const currentWorkspaceIdRef = useRef<string | undefined>(undefined);
+  currentWorkspaceIdRef.current = currentWorkspace?.id;
+
+  // ---------------------------------------------------------------- actions
+  const selectWorkspace = (ws: Workspace) => {
+    setCurrentWorkspace(ws);
+    setActiveConversationId(null);
+    setReaderDoc(null);
+  };
+
+  const createdWorkspace = (ws: Workspace) => {
+    setWorkspaces((prev) => [...prev, ws]);
+    selectWorkspace(ws);
+  };
+
+  const renameWorkspace = async (id: string, name: string) => {
     try {
-      // Check for Supabase session (handles OAuth redirects)
-      try {
-        const { supabase } = await import('./lib/supabase');
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user) {
-          const profile = {
-            id: session.user.id,
-            email: session.user.email || '',
-            display_name: session.user.user_metadata?.name || session.user.user_metadata?.full_name || session.user.email?.split('@')[0] || 'User',
-            role: 'Researcher',
-            created_at: session.user.created_at,
-          };
-          localStorage.setItem('documind_auth_token', session.access_token);
-          localStorage.setItem('documind_user', JSON.stringify(profile));
-          setCurrentUser(profile);
-        }
-      } catch (err) {
-        // ignore
-      }
-
-      // Authenticate / refresh current user profile
-      try {
-        const profile = await api.getMe();
-        if (profile) {
-          setCurrentUser(profile);
-        } else if (localStorage.getItem('documind_auth_token')) {
-          // If we had a token but getMe() failed, the session is expired/invalid.
-          setCurrentUser(null);
-          localStorage.removeItem('documind_auth_token');
-          localStorage.removeItem('documind_user');
-        }
-      } catch (authErr) {
-        console.warn('User profile fetch note:', authErr);
-      }
-
-      let wsList = await api.getWorkspaces();
-      if (wsList.length === 0) {
-        // Create initial default workspace
-        const newWs = await api.createWorkspace('DocuMind Research Workspace', 'Primary workspace for grounded document intelligence.');
-        wsList = [newWs];
-      }
-      setWorkspaces(wsList);
-      // Prefer workspace that already has documents, otherwise the first workspace
-      const activeWs = wsList.find((w) => (w.document_count || 0) > 0) || wsList[0];
-      setCurrentWorkspace(activeWs);
-      if (activeWs?.id) {
-        await loadDocuments(activeWs.id);
-      }
-    } catch (err) {
-      console.warn('Could not load initial workspaces:', err);
+      const updated = await api.renameWorkspace(id, name);
+      setWorkspaces((prev) => prev.map((w) => (w.id === id ? { ...w, name: updated.name } : w)));
+      setCurrentWorkspace((cur) => (cur?.id === id ? { ...cur, name: updated.name } : cur));
+    } catch (e: any) {
+      flash(e?.message || 'Could not rename workspace.');
     }
   };
 
-  const loadDocuments = async (wsId?: string) => {
+  const deleteWorkspace = async (id: string) => {
     try {
-      const targetId = wsId || currentWorkspace?.id;
-      const docs = await api.getDocuments(targetId);
-      const safeDocs = docs || [];
-      setDocuments(safeDocs);
-      if (targetId) {
-        setWorkspaces((prev) =>
-          prev.map((w) => (w.id === targetId ? { ...w, document_count: safeDocs.length } : w))
-        );
-        setCurrentWorkspace((prev) =>
-          prev && prev.id === targetId ? { ...prev, document_count: safeDocs.length } : prev
-        );
+      await api.deleteWorkspace(id);
+      let list = (await refreshWorkspaces()).filter((w) => w.id !== id);
+      if (list.length === 0) {
+        const fresh = await api.createWorkspace('My workspace', 'Your first workspace.');
+        list = [fresh];
+        setWorkspaces(list);
       }
-    } catch (err: any) {
-      console.warn('Could not refresh documents:', err?.message || err);
-      // Retain existing documents in state on transient network error
+      if (currentWorkspace?.id === id) selectWorkspace(list[0]);
+      bump();
+    } catch (e: any) {
+      flash(e?.message || 'Could not delete workspace.');
     }
   };
 
-  const handleUploadSuccess = (newDoc?: DocumentItem) => {
-    if (newDoc) {
-      setDocuments((prev) => {
-        const filtered = prev.filter((d) => d.id !== newDoc.id);
-        return [newDoc, ...filtered];
-      });
-    }
-    if (currentWorkspace?.id) {
-      loadDocuments(currentWorkspace.id);
-    } else {
-      api.getDocuments().then(setDocuments).catch(console.error);
-    }
-  };
-
-  const loadConversations = async (wsId: string) => {
+  const deleteDocument = async (id: string) => {
     try {
-      const convs = await api.getConversations(wsId);
-      setConversations(convs);
-    } catch (err) {
-      console.error('Failed to load conversations:', err);
+      setDocuments((prev) => prev.filter((d) => d.id !== id));
+      if (readerDoc?.id === id) setReaderDoc(null);
+      await api.deleteDocument(id);
+      refreshWorkspaces().catch(() => undefined);
+      bump();
+    } catch (e: any) {
+      flash(e?.message || 'Could not delete the document.');
+      if (currentWorkspace) loadDocuments(currentWorkspace.id);
     }
   };
 
-  const handleSeedDemo = async () => {
-    if (isSeeding) return;
-    const targetWsId = currentWorkspace?.id || 'ws_default_project';
-    setIsSeeding(true);
+  const retryDocument = (doc: DocumentItem) => {
+    driven.current.add(doc.id);
+    api
+      .finishProcessing(doc.id, onDocumentUpdate)
+      .catch((e) => flash(e?.message || 'Retry failed.'))
+      .finally(() => driven.current.delete(doc.id));
+  };
+
+  const downloadDocument = async (doc: DocumentItem) => {
     try {
-      const seeded = await api.seedDemoDocuments(targetWsId);
-      if (seeded && seeded.length > 0) {
-        setDocuments(seeded);
-      }
-      await loadDocuments(targetWsId);
-      const updatedWorkspaces = await api.getWorkspaces();
-      setWorkspaces(updatedWorkspaces);
-    } catch (err) {
-      console.error('Failed to seed demo documents:', err);
-    } finally {
-      setIsSeeding(false);
+      window.open(await api.getDocumentDownloadUrl(doc.id), '_blank', 'noopener');
+    } catch (e: any) {
+      flash(e?.message || 'Could not create a download link.');
     }
   };
 
-  const handleDeleteDocument = async (docId: string) => {
+  const newConversation = () => {
+    setActiveConversationId(null);
+    setTab('chat');
+  };
+  const selectConversation = (id: string) => {
+    setActiveConversationId(id);
+    setTab('chat');
+  };
+  const renameConversation = async (id: string, title: string) => {
     try {
-      setDocuments((prev) => prev.filter((d) => d.id !== docId));
-      if (selectedDocForReader?.id === docId) {
-        setSelectedDocForReader(null);
-      }
-      await api.deleteDocument(docId);
-      if (currentWorkspace?.id) {
-        await loadDocuments(currentWorkspace.id);
-        const updatedWorkspaces = await api.getWorkspaces();
-        setWorkspaces(updatedWorkspaces);
-      }
-    } catch (err) {
-      console.error('Failed to delete document:', err);
-      if (currentWorkspace?.id) {
-        loadDocuments(currentWorkspace.id);
-      }
+      await api.renameConversation(id, title);
+      setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)));
+    } catch (e: any) {
+      flash(e?.message || 'Could not rename the conversation.');
     }
   };
-
-  const handleDeleteWorkspace = async (workspaceId: string) => {
+  const deleteConversation = async (id: string) => {
     try {
-      await api.deleteWorkspace(workspaceId);
-      const remaining = workspaces.filter((w) => w.id !== workspaceId);
-      if (remaining.length === 0) {
-        const fresh = await api.createWorkspace(
-          'DocuMind Intelligence Workspace',
-          'Primary workspace for grounded enterprise research and AI document intelligence.'
-        );
-        setWorkspaces([fresh]);
-        setCurrentWorkspace(fresh);
-        await loadDocuments(fresh.id);
-      } else {
-        setWorkspaces(remaining);
-        if (currentWorkspace?.id === workspaceId) {
-          const nextWs = remaining[0];
-          setCurrentWorkspace(nextWs);
-          await loadDocuments(nextWs.id);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to delete workspace:', err);
+      await api.deleteConversation(id);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (activeConversationId === id) setActiveConversationId(null);
+      bump();
+    } catch (e: any) {
+      flash(e?.message || 'Could not delete the conversation.');
     }
   };
+  const conversationChanged = (conv?: Conversation) => {
+    if (conv) setActiveConversationId(conv.id);
+    if (currentWorkspace) loadConversations(currentWorkspace.id);
+    bump();
+  };
 
-  const handleOpenDocModal = (doc: DocumentItem, type: 'summary' | 'insights' | 'quiz' | 'extract') => {
-    setActiveModalDoc(doc);
+  const openDoc = (doc: DocumentItem) => {
+    setReaderDoc({ ...doc });
+    setTab('chat');
+  };
+  const openTool = (doc: DocumentItem, type: 'summary' | 'insights' | 'quiz' | 'extract') => {
+    setModalDoc(doc);
     setModalType(type);
   };
-
-  const handleLogout = async () => {
-    await api.logout();
-    setCurrentUser(null);
+  const closeTool = () => {
+    setModalType(null);
+    setModalDoc(null);
   };
 
-  if (!currentUser) {
+  const readyDocs = useMemo(() => documents.filter((d) => d.processing_status === 'ready'), [documents]);
+  const crumbs = [currentWorkspace?.name || 'DocuMind', TAB_LABEL[tab]];
+
+  if (booting) {
     return (
-      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#0b0f17] text-slate-100 antialiased overflow-hidden select-none font-sans relative">
-         <div className="absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.05),transparent_50%)] pointer-events-none" />
-         <div className="z-10 flex flex-col items-center gap-6">
-           <div className="flex items-center gap-3">
-             <div className="w-12 h-12 bg-[#F27D26] rounded-xl flex items-center justify-center">
-               <span className="font-bold text-2xl text-black font-display tracking-tighter">D</span>
-             </div>
-             <h1 className="text-4xl font-display font-bold tracking-tight">DocuMind</h1>
-           </div>
-           <p className="text-slate-400 text-sm mb-4">Enterprise Document Intelligence Platform</p>
-           <div className="flex gap-4">
-             <button onClick={() => { setAuthModalMode('signin'); setIsAuthModalOpen(true); }} className="px-6 py-2.5 rounded-lg bg-[#F27D26] hover:bg-[#ff903b] text-black font-semibold transition-colors cursor-pointer">
-               Sign In
-             </button>
-             <button onClick={() => { setAuthModalMode('signup'); setIsAuthModalOpen(true); }} className="px-6 py-2.5 rounded-lg bg-white/5 hover:bg-white/10 text-white font-semibold border border-white/10 transition-colors cursor-pointer">
-               Create Account
-             </button>
-           </div>
-         </div>
-         <AuthModal
-           isOpen={isAuthModalOpen}
-           onClose={() => setIsAuthModalOpen(false)}
-           onSuccess={(user) => {
-             setCurrentUser(user);
-             setIsAuthModalOpen(false);
-           }}
-           initialMode={authModalMode}
-         />
+      <div className="h-full flex items-center justify-center bg-ink text-muted gap-2">
+        <Loader2 className="w-5 h-5 animate-spin" /> Loading your workspace…
+      </div>
+    );
+  }
+  if (bootError) {
+    return (
+      <div className="h-full flex items-center justify-center bg-ink text-white p-6">
+        <div className="max-w-md text-center space-y-3">
+          <p className="text-danger text-sm" role="alert">{bootError}</p>
+          <p className="text-xs text-muted">If this is a new deployment, check that the database migrations have been applied and the server environment variables are set.</p>
+          <button onClick={() => window.location.reload()} className="rounded-lg bg-accent text-black text-sm font-medium px-4 py-2">Retry</button>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#0b0f17] text-slate-100 antialiased overflow-hidden select-none font-sans">
-      {/* Top Application Header */}
-      <Header
+    <div className="h-full flex bg-ink text-white overflow-hidden">
+      <Sidebar
+        activeTab={tab}
+        onTabChange={setTab}
+        onOpenSettings={() => setSettingsOpen(true)}
+        documentCount={documents.length}
         workspaces={workspaces}
         currentWorkspace={currentWorkspace}
-        documentCount={documents.length}
-        onSelectWorkspace={(ws) => {
-          setCurrentWorkspace(ws);
-          loadDocuments(ws.id);
-          loadConversations(ws.id);
-        }}
-        onOpenNewWorkspaceModal={() => setIsNewWorkspaceModalOpen(true)}
-        onOpenManageWorkspaces={() => setIsManageWorkspacesModalOpen(true)}
-        onDeleteWorkspace={handleDeleteWorkspace}
-        onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
-        onSeedDemo={handleSeedDemo}
-        isSeeding={isSeeding}
-        strictMode={strictMode}
-        onToggleStrictMode={() => setStrictMode((prev) => !prev)}
-        currentUser={currentUser}
-        onOpenAuthModal={(mode) => {
-          setAuthModalMode(mode);
-          setIsAuthModalOpen(true);
-        }}
-        onLogout={handleLogout}
+        onSelectWorkspace={selectWorkspace}
+        onCreateWorkspace={() => setNewWsOpen(true)}
+        onRenameWorkspace={renameWorkspace}
+        onDeleteWorkspace={deleteWorkspace}
+        conversations={conversations}
+        activeConversationId={activeConversationId}
+        onSelectConversation={selectConversation}
+        onNewConversation={newConversation}
+        onRenameConversation={renameConversation}
+        onDeleteConversation={deleteConversation}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((c) => !c)}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
       />
 
-      {/* Main Workspace Body */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Navigation Sidebar */}
-        <Sidebar
-          activeTab={activeTab}
-          onTabChange={(tab) => {
-            if (tab === 'compare') {
-              setIsCompareModalOpen(true);
-            } else {
-              setActiveTab(tab);
-            }
+      <div className="flex-1 min-w-0 flex flex-col">
+        <Header
+          crumbs={crumbs}
+          user={user}
+          onMenu={() => setMobileOpen(true)}
+          onUpload={() => setUploadOpen(true)}
+          onSearch={(q) => {
+            setSearchQuery(q);
+            setTab('search');
           }}
-          documentCount={documents.length}
-          isCollapsed={isSidebarCollapsed}
-          onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSignOut={onSignOut}
+          canUpload={!!currentWorkspace}
         />
 
-        {/* Tab View Router */}
-        <main className="flex-1 flex overflow-hidden bg-[#0b0f17]">
-          {activeTab === 'dashboard' && (
+        <main className="flex-1 min-h-0 flex overflow-hidden">
+          {tab === 'dashboard' && (
             <DashboardHome
-              workspace={currentWorkspace}
-              documents={documents}
-              conversations={conversations}
-              onUploadClick={() => setIsUploadModalOpen(true)}
-              onOpenWorkspaceTab={() => setActiveTab('workspace')}
-              onSelectDocument={(doc) => {
-                setSelectedDocForReader(doc);
-                setActiveTab('workspace');
+              user={user}
+              refreshKey={refreshKey}
+              onUpload={() => setUploadOpen(true)}
+              onCreateWorkspace={() => setNewWsOpen(true)}
+              onAskAI={newConversation}
+              onOpenDocument={(d) => {
+                const ws = workspaces.find((w) => w.id === d.workspace_id);
+                if (ws && ws.id !== currentWorkspace?.id) selectWorkspace(ws);
+                openDoc(d);
               }}
-              onOpenCompareModal={() => setIsCompareModalOpen(true)}
-              onOpenSummarizeModal={(doc) => handleOpenDocModal(doc, 'summary')}
-              onOpenInsightsModal={(doc) => handleOpenDocModal(doc, 'insights')}
+              onOpenConversation={(c) => {
+                const ws = workspaces.find((w) => w.id === c.workspace_id);
+                if (ws && ws.id !== currentWorkspace?.id) setCurrentWorkspace(ws);
+                selectConversation(c.id);
+              }}
+              onSummarize={() => setTab('insights')}
+              onCompare={() => (readyDocs.length >= 2 ? setCompareOpen(true) : flash('Comparing needs two processed documents in this workspace.'))}
+              onInsights={() => setTab('insights')}
+              onExtract={() => setTab('insights')}
             />
           )}
 
-          {activeTab === 'workspace' && (
+          {(tab === 'documents' || tab === 'recent') && (
+            <DocumentLibraryView
+              title={tab === 'documents' ? 'All documents' : 'Recent documents'}
+              description={tab === 'documents' ? `Everything in ${currentWorkspace?.name ?? 'this workspace'}.` : 'Your most recently active documents in this workspace.'}
+              recent={tab === 'recent'}
+              documents={documents}
+              onUpload={() => setUploadOpen(true)}
+              onOpen={openDoc}
+              onChat={openDoc}
+              onDelete={deleteDocument}
+              onRetry={retryDocument}
+              onDownload={downloadDocument}
+              onSummarize={(d) => openTool(d, 'summary')}
+              onInsights={(d) => openTool(d, 'insights')}
+              onQuiz={(d) => openTool(d, 'quiz')}
+              onExtract={(d) => openTool(d, 'extract')}
+            />
+          )}
+
+          {tab === 'chat' && (
             <WorkspaceView
               workspace={currentWorkspace}
-              documents={documents}
-              initialSelectedDoc={selectedDocForReader}
-              onUploadClick={() => setIsUploadModalOpen(true)}
+              documents={readyDocs}
+              initialSelectedDoc={readerDoc}
+              onUploadClick={() => setUploadOpen(true)}
               onRefreshDocuments={() => currentWorkspace && loadDocuments(currentWorkspace.id)}
-              onDeleteDocument={handleDeleteDocument}
-              onOpenSummarizeModal={(doc) => handleOpenDocModal(doc, 'summary')}
-              onOpenInsightsModal={(doc) => handleOpenDocModal(doc, 'insights')}
-              onOpenQuizModal={(doc) => handleOpenDocModal(doc, 'quiz')}
-              onOpenExtractModal={(doc) => handleOpenDocModal(doc, 'extract')}
+              onDeleteDocument={deleteDocument}
+              onOpenSummarizeModal={(d) => openTool(d, 'summary')}
+              onOpenInsightsModal={(d) => openTool(d, 'insights')}
+              onOpenQuizModal={(d) => openTool(d, 'quiz')}
+              onOpenExtractModal={(d) => openTool(d, 'extract')}
               strictMode={strictMode}
-              onToggleStrictMode={() => setStrictMode((prev) => !prev)}
-              onSeedDemo={handleSeedDemo}
-              isSeeding={isSeeding}
+              onToggleStrictMode={() => setStrictMode((s) => !s)}
+              activeConversationId={activeConversationId}
+              onConversationChanged={conversationChanged}
             />
           )}
 
-          {activeTab === 'documents' && (
-            <DocumentLibraryView
+          {tab === 'insights' && (
+            <InsightsHub
               documents={documents}
-              onUploadClick={() => setIsUploadModalOpen(true)}
-              onSelectDocument={(doc) => {
-                setSelectedDocForReader(doc);
-                setActiveTab('workspace');
-              }}
-              onChatWithDocument={(doc) => {
-                setSelectedDocForReader(doc);
-                setActiveTab('workspace');
-              }}
-              onDeleteDocument={handleDeleteDocument}
-              onSummarize={(doc) => handleOpenDocModal(doc, 'summary')}
-              onInsights={(doc) => handleOpenDocModal(doc, 'insights')}
-              onQuiz={(doc) => handleOpenDocModal(doc, 'quiz')}
-              onExtract={(doc) => handleOpenDocModal(doc, 'extract')}
-              onSeedDemo={handleSeedDemo}
-              isSeeding={isSeeding}
+              onSummarize={(d) => openTool(d, 'summary')}
+              onInsights={(d) => openTool(d, 'insights')}
+              onExtract={(d) => openTool(d, 'extract')}
+              onQuiz={(d) => openTool(d, 'quiz')}
+              onCompare={() => setCompareOpen(true)}
+              onUpload={() => setUploadOpen(true)}
+            />
+          )}
+
+          {tab === 'search' && (
+            <SearchView
+              workspace={currentWorkspace}
+              documents={documents}
+              initialQuery={searchQuery}
+              onOpenResult={(doc) => openDoc(doc)}
             />
           )}
         </main>
       </div>
 
-      {/* Modals */}
+      {toast && (
+        <div role="status" className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] rounded-lg border border-white/10 bg-raised-2 px-4 py-2.5 text-sm shadow-2xl">
+          {toast}
+        </div>
+      )}
+
       <DocumentUploadModal
-        isOpen={isUploadModalOpen}
-        onClose={() => setIsUploadModalOpen(false)}
-        workspaceId={currentWorkspace?.id || 'ws_default_project'}
-        onUploadSuccess={handleUploadSuccess}
+        isOpen={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        workspaceId={currentWorkspace?.id ?? null}
+        workspaceName={currentWorkspace?.name}
+        onDocumentUpdate={onDocumentUpdate}
       />
-
-      <NewWorkspaceModal
-        isOpen={isNewWorkspaceModalOpen}
-        onClose={() => setIsNewWorkspaceModalOpen(false)}
-        onWorkspaceCreated={(newWs) => {
-          setWorkspaces((prev) => [...prev, newWs]);
-          setCurrentWorkspace(newWs);
-        }}
-      />
-
-      <ManageWorkspacesModal
-        isOpen={isManageWorkspacesModalOpen}
-        onClose={() => setIsManageWorkspacesModalOpen(false)}
-        workspaces={workspaces}
-        currentWorkspace={currentWorkspace}
-        onSelectWorkspace={(ws) => {
-          setCurrentWorkspace(ws);
-          loadDocuments(ws.id);
-        }}
-        onDeleteWorkspace={handleDeleteWorkspace}
-        onOpenNewWorkspaceModal={() => setIsNewWorkspaceModalOpen(true)}
-      />
-
-      <SettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-      />
-
-      <DocumentComparatorModal
-        isOpen={isCompareModalOpen}
-        onClose={() => setIsCompareModalOpen(false)}
-        documents={documents}
-      />
-
-      <DocumentSummarizerModal
-        isOpen={modalType === 'summary'}
-        onClose={() => {
-          setModalType(null);
-          setActiveModalDoc(null);
-        }}
-        document={activeModalDoc}
-      />
-
-      <InsightsModal
-        isOpen={modalType === 'insights'}
-        onClose={() => {
-          setModalType(null);
-          setActiveModalDoc(null);
-        }}
-        document={activeModalDoc}
-      />
-
-      <QuizModal
-        isOpen={modalType === 'quiz'}
-        onClose={() => {
-          setModalType(null);
-          setActiveModalDoc(null);
-        }}
-        document={activeModalDoc}
-      />
-
-      <EntityExtractorModal
-        isOpen={modalType === 'extract'}
-        onClose={() => {
-          setModalType(null);
-          setActiveModalDoc(null);
-        }}
-        document={activeModalDoc}
-      />
-
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        onSuccess={(user) => {
-          setCurrentUser(user);
-          loadInitialData();
-        }}
-        initialMode={authModalMode}
-      />
+      <NewWorkspaceModal isOpen={newWsOpen} onClose={() => setNewWsOpen(false)} onWorkspaceCreated={createdWorkspace} />
+      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} user={user} onSignOut={onSignOut} />
+      <DocumentComparatorModal isOpen={compareOpen} onClose={() => setCompareOpen(false)} documents={readyDocs} />
+      <DocumentSummarizerModal isOpen={modalType === 'summary'} onClose={closeTool} document={modalDoc} />
+      <InsightsModal isOpen={modalType === 'insights'} onClose={closeTool} document={modalDoc} />
+      <QuizModal isOpen={modalType === 'quiz'} onClose={closeTool} document={modalDoc} />
+      <EntityExtractorModal isOpen={modalType === 'extract'} onClose={closeTool} document={modalDoc} />
     </div>
   );
 }
-
-export default App;

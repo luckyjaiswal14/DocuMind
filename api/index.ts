@@ -1,4 +1,4 @@
-import { app } from '../server/app';
+import { createApp } from '../server/app.js';
 
-// Export the configured Express app for Vercel Serverless Function runtime
-export default app;
+// Vercel invokes this Express app as a serverless function. vercel.json rewrites /api/* here.
+export default createApp();

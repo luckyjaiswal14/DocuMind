@@ -1,6 +1,6 @@
 import { PDFParse } from 'pdf-parse';
 import mammoth from 'mammoth';
-import { generateContentSafe, GEMINI_MODELS } from './gemini';
+
 
 export interface ParsedPage {
   pageNumber: number;
@@ -51,57 +51,12 @@ export async function parsePdfDocument(
       // Ignore destroy failure
     }
 
-    // Check if document appears scanned (very low character count relative to page count)
-    const avgCharsPerPage = fullText.length / Math.max(1, pageCount);
-    const isScanned = avgCharsPerPage < 60;
-
-    if (isScanned && buffer.length > 0) {
-      console.log(`PDF "${filename}" appears scanned (${avgCharsPerPage} chars/page). Attempting OCR fallback via Gemini.`);
-      try {
-        const base64Data = buffer.toString('base64');
-        const response = await generateContentSafe({
-          model: GEMINI_MODELS.VISION_OCR,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: 'application/pdf',
-                  data: base64Data,
-                },
-              },
-              {
-                text: 'Extract all readable text, headings, and tables from this document. Format page-by-page clearly using "=== PAGE X ===" markers before each page.',
-              },
-            ],
-          },
-        });
-
-        const ocrText = response.text || '';
-        if (ocrText.length > fullText.length) {
-          pages.length = 0;
-          const pageSplits = ocrText.split(/=== PAGE (\d+) ===/i);
-          if (pageSplits.length > 1) {
-            for (let i = 1; i < pageSplits.length; i += 2) {
-              const pNum = parseInt(pageSplits[i], 10) || Math.floor(i / 2) + 1;
-              const content = pageSplits[i + 1]?.trim() || '';
-              pages.push({ pageNumber: pNum, content });
-            }
-          } else {
-            pages.push({ pageNumber: 1, content: ocrText.trim() });
-          }
-          fullText = ocrText;
-        }
-      } catch (ocrErr) {
-        console.warn('OCR Fallback skipped or unavailable:', ocrErr);
-      }
+    if (!pages.some(page => !page.content.startsWith('[Empty Page '))) {
+      throw new Error('Scanned or empty PDF. Upload a searchable PDF instead.');
     }
-
-  } catch (err) {
-    console.error(`Error parsing PDF ${filename}:`, err);
-    pages.push({
-      pageNumber: 1,
-      content: fullText || `[Extracted text for ${filename}]`,
-    });
+  } catch (err: any) {
+    // Never fabricate placeholder text for an unreadable file; surface the failure instead.
+    throw new Error(`Could not read PDF "${filename}": ${err?.message || 'unsupported or corrupted file'}`);
   }
 
   if (pages.length === 0) {
@@ -177,7 +132,8 @@ export async function parseTextDocument(
   filename: string,
   fileType: 'txt' | 'md' = 'txt'
 ): Promise<ParsedDocument> {
-  const fullText = buffer.toString('utf-8');
+  const fullText = new TextDecoder('utf-8', {fatal:true}).decode(buffer);
+  if (fullText.includes('\0') || fullText.startsWith('%PDF-')) throw new Error('Expected UTF-8 plain text.');
   const lines = fullText.split('\n');
   const pages: ParsedPage[] = [];
 

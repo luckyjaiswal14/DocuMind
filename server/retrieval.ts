@@ -1,218 +1,158 @@
-import { DocumentChunk, RAGSearchOptions } from '../src/types';
-import { generateEmbedding, generateLocalEmbedding, cosineSimilarity } from './embeddings';
-import { generateContentSafe, GEMINI_MODELS } from './gemini';
-import { QUERY_REWRITING_PROMPT } from './prompts';
+import type { DocumentChunk, RAGSearchOptions } from '../src/types.js';
+import { embedQuery } from './embeddings.js';
+import { generateContentSafe, GEMINI_MODELS } from './gemini.js';
+import { QUERY_REWRITING_PROMPT } from './prompts.js';
+import type { Repo } from './repo.js';
 
 export interface RetrievedEvidence {
   chunk: DocumentChunk;
   score: number;
   semanticScore: number;
   keywordScore: number;
+  /** Stable tag the model must use to cite this block, e.g. "S1". */
+  tag: string;
+  /** Legacy id kept for API compatibility. */
   citationId: string;
 }
 
-/**
- * Rewrites ambiguous or conversational questions into standalone search queries
- */
+/** Rewrites ambiguous follow-ups into standalone search queries. Falls back to the raw query. */
 export async function rewriteQuery(
   rawQuery: string,
   history?: Array<{ role: string; content: string }>
 ): Promise<string> {
   if (!history || history.length === 0) return rawQuery.trim();
-
-  // If query is sufficiently descriptive and long, avoid unnecessary LLM latency
   const words = rawQuery.trim().split(/\s+/);
-  const isFollowUp = words.length <= 5 || /^(why|what about|how come|and then|explain that|compare them)\b/i.test(rawQuery);
-  
+  const isFollowUp =
+    words.length <= 5 || /^(why|what about|how come|and then|explain that|compare them)\b/i.test(rawQuery);
   if (!isFollowUp) return rawQuery.trim();
 
   try {
-    const recentHistory = history.slice(-4).map(h => `${h.role.toUpperCase()}: ${h.content}`).join('\n');
-    
+    const recent = history.slice(-4).map((h) => `${h.role.toUpperCase()}: ${h.content.slice(0, 600)}`).join('\n');
     const response = await generateContentSafe({
       model: GEMINI_MODELS.TEXT_GENERATION,
-      contents: `CONVERSATION HISTORY:\n${recentHistory}\n\nLATEST USER QUESTION:\n${rawQuery}`,
-      config: {
-        systemInstruction: QUERY_REWRITING_PROMPT,
-        temperature: 0.1,
-      },
+      contents: `CONVERSATION HISTORY:\n${recent}\n\nLATEST USER QUESTION:\n${rawQuery}`,
+      config: { systemInstruction: QUERY_REWRITING_PROMPT, temperature: 0.1 },
     });
-
     const rewritten = response.text?.trim();
-    if (rewritten && rewritten.length > 3) {
-      return rewritten;
-    }
-  } catch (err) {
-    // Non-blocking fallback to raw query
+    if (rewritten && rewritten.length > 3 && rewritten.length < 500) return rewritten;
+  } catch {
+    // non-blocking
   }
-
   return rawQuery.trim();
 }
 
-/**
- * Calculates keyword relevance score using token matching, heading boost, and exact phrase matching
- */
+/** Lexical relevance (token coverage + heading boost + phrase bonus). Used for tests and diagnostics. */
 export function calculateKeywordScore(query: string, chunk: DocumentChunk): number {
   const queryLower = query.toLowerCase();
   const contentLower = chunk.content.toLowerCase();
-  const headingLower = (chunk.metadata.heading || '').toLowerCase();
+  const headingLower = (chunk.metadata?.heading || '').toLowerCase();
   const stopWords = new Set(['the', 'and', 'for', 'are', 'was', 'with', 'from', 'that', 'this', 'have', 'been', 'what', 'does', 'how', 'why', 'who', 'where', 'when']);
-  
-  const rawTokens = queryLower.split(/[^a-z0-9]+/i).filter(t => t.length >= 2);
-  const contentTokens = rawTokens.filter(t => !stopWords.has(t));
-  const queryTokens = contentTokens.length > 0 ? contentTokens : rawTokens;
 
+  const rawTokens = queryLower.split(/[^a-z0-9]+/i).filter((t) => t.length >= 2);
+  const contentTokens = rawTokens.filter((t) => !stopWords.has(t));
+  const queryTokens = contentTokens.length > 0 ? contentTokens : rawTokens;
   if (queryTokens.length === 0) return 0;
 
-  let matchedTokens = 0;
+  let matched = 0;
   let frequency = 0;
-
   for (const token of queryTokens) {
     if (contentLower.includes(token)) {
-      matchedTokens++;
-      const count = (contentLower.match(new RegExp(`\\b${token}`, 'g')) || []).length;
+      matched++;
+      const count = (contentLower.match(new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g')) || []).length;
       frequency += Math.min(count, 5);
     }
-    if (headingLower.includes(token)) {
-      matchedTokens += 1.5;
-    }
+    if (headingLower.includes(token)) matched += 1.5;
   }
+  const phraseBonus = queryTokens.length > 1 && contentLower.includes(queryLower.trim()) ? 0.5 : 0;
+  const coverage = matched / queryTokens.length;
+  return Math.min(1, coverage * 0.6 + Math.min(1, frequency / 8) * 0.3 + phraseBonus);
+}
 
-  // Exact phrase match bonus
-  let exactPhraseBonus = 0;
-  if (queryTokens.length > 1 && contentLower.includes(queryLower.trim())) {
-    exactPhraseBonus = 0.5;
+/** Light diversity rerank: penalise a third+ hit from the same page so evidence spans more of the document. */
+export function diversify(items: RetrievedEvidence[], topK: number): RetrievedEvidence[] {
+  const pageHits: Record<string, number> = {};
+  const picked: RetrievedEvidence[] = [];
+  const pool = [...items].sort((a, b) => b.score - a.score);
+  while (picked.length < topK && pool.length) {
+    // Re-score the remaining pool against pages already taken.
+    pool.forEach((c) => {
+      const key = `${c.chunk.document_id}_${c.chunk.page_number}`;
+      (c as any)._adj = c.score * ((pageHits[key] || 0) >= 2 ? 0.85 : 1);
+    });
+    pool.sort((a, b) => (b as any)._adj - (a as any)._adj);
+    const next = pool.shift()!;
+    delete (next as any)._adj;
+    const key = `${next.chunk.document_id}_${next.chunk.page_number}`;
+    pageHits[key] = (pageHits[key] || 0) + 1;
+    picked.push(next);
   }
+  return picked;
+}
 
-  const coverage = matchedTokens / queryTokens.length;
-  const normalizedFreq = Math.min(1.0, frequency / 8);
-
-  return Math.min(1.0, (coverage * 0.6) + (normalizedFreq * 0.3) + exactPhraseBonus);
+export interface RetrievalOutcome {
+  evidence: RetrievedEvidence[];
+  effectiveQuery: string;
+  /** false when the query embedding failed and only keyword search ran. */
+  usedVectorSearch: boolean;
 }
 
 /**
- * Hybrid retrieval engine combining vector embeddings and lexical search with candidate reranking
+ * Hybrid retrieval executed inside Postgres (pgvector cosine + full-text), scoped to the
+ * workspace and optionally to selected documents. RLS guarantees only the caller's chunks match.
  */
-export async function hybridRetrieve(
-  allChunks: DocumentChunk[],
-  options: RAGSearchOptions
-): Promise<RetrievedEvidence[]> {
-  const {
-    query,
-    documentIds,
-    semanticWeight = 0.6,
-    keywordWeight = 0.4,
-    topK = 6,
-    conversationHistory,
-  } = options;
-
-  if (allChunks.length === 0) return [];
-
-  // Step 1: Filter chunks by document scope if provided
-  let candidateChunks = allChunks;
-  if (documentIds && documentIds.length > 0) {
-    const docIdSet = new Set(documentIds);
-    candidateChunks = candidateChunks.filter(c => docIdSet.has(c.document_id));
-  }
-
-  if (candidateChunks.length === 0) return [];
-
-  // Step 2: Query understanding & rewriting
+export async function hybridRetrieve(repo: Repo, options: RAGSearchOptions): Promise<RetrievalOutcome> {
+  const { query, workspaceId, documentIds, topK = 6, conversationHistory } = options;
   const effectiveQuery = await rewriteQuery(query, conversationHistory);
 
-  // Step 3: Compute query embedding
-  const queryEmbedding = await generateEmbedding(effectiveQuery);
-
-  // Step 4: Score all candidate chunks
-  const scoredCandidates: RetrievedEvidence[] = [];
-
-  for (let i = 0; i < candidateChunks.length; i++) {
-    const chunk = candidateChunks[i];
-    
-    // Semantic score with dimension safety
-    let semanticScore = 0;
-    if (chunk.embedding && chunk.embedding.length === queryEmbedding.length && queryEmbedding.length > 0) {
-      semanticScore = cosineSimilarity(queryEmbedding, chunk.embedding);
-    } else {
-      // Dimension mismatch or missing embedding: use consistent local semantic vector
-      const localQEmb = generateLocalEmbedding(effectiveQuery);
-      const localCEmb = (chunk.embedding && chunk.embedding.length === localQEmb.length)
-        ? chunk.embedding
-        : generateLocalEmbedding(chunk.content || '');
-      chunk.embedding = localCEmb;
-      semanticScore = cosineSimilarity(localQEmb, localCEmb);
-    }
-
-    // Keyword score
-    const keywordScore = calculateKeywordScore(effectiveQuery, chunk);
-
-    // Hybrid score fusion: if high keyword match, grant keyword synergy boost
-    let combinedScore = (semanticScore * semanticWeight) + (keywordScore * keywordWeight);
-    if (keywordScore > 0.4) {
-      combinedScore = Math.max(combinedScore, keywordScore * 0.9);
-    }
-
-    scoredCandidates.push({
-      chunk,
-      score: combinedScore,
-      semanticScore,
-      keywordScore,
-      citationId: `cite_${chunk.document_id}_p${chunk.page_number}_c${chunk.chunk_index}`,
-    });
+  let queryEmbedding: number[] | null = null;
+  try {
+    queryEmbedding = await embedQuery(effectiveQuery);
+  } catch (err: any) {
+    console.warn('Query embedding failed, using keyword-only retrieval:', err?.message);
   }
 
-  // Step 5: Initial Candidate Selection
-  scoredCandidates.sort((a, b) => b.score - a.score);
-  const initialPool = scoredCandidates.slice(0, 18);
+  const { data, error } = await repo.db.rpc('match_document_chunks', {
+    query_embedding: queryEmbedding ? JSON.stringify(queryEmbedding) : null,
+    query_text: effectiveQuery,
+    match_workspace_id: workspaceId,
+    filter_document_ids: documentIds && documentIds.length ? documentIds : null,
+    match_count: 14,
+  });
+  if (error) throw new Error(`Retrieval failed: ${error.message}`);
 
-  // Step 6: Reranking & Diversity Selection
-  const reranked: RetrievedEvidence[] = [];
-  const pageHits: Record<string, number> = {};
+  const rows = (data || []) as any[];
+  // Attach document names (stored in chunk metadata at ingestion time).
+  const scored: RetrievedEvidence[] = rows.map((r) => ({
+    chunk: {
+      id: r.id,
+      document_id: r.document_id,
+      page_number: r.page_number,
+      chunk_index: r.chunk_index,
+      content: r.content,
+      metadata: r.metadata || { document_name: 'Document' },
+    },
+    score: Number(r.combined_score) || 0,
+    semanticScore: Number(r.similarity) || 0,
+    keywordScore: Number(r.keyword_score) || 0,
+    tag: '',
+    citationId: `cite_${r.document_id}_p${r.page_number}_c${r.chunk_index}`,
+  }));
 
-  for (const candidate of initialPool) {
-    const pageKey = `${candidate.chunk.document_id}_${candidate.chunk.page_number}`;
-    const hitsForPage = pageHits[pageKey] || 0;
-
-    let diversityScore = candidate.score;
-    if (hitsForPage >= 2) {
-      diversityScore *= 0.85;
-    }
-
-    candidate.score = diversityScore;
-  }
-
-  initialPool.sort((a, b) => b.score - a.score);
-
-  for (const item of initialPool) {
-    if (reranked.length >= topK) break;
-    reranked.push(item);
-    const pageKey = `${item.chunk.document_id}_${item.chunk.page_number}`;
-    pageHits[pageKey] = (pageHits[pageKey] || 0) + 1;
-  }
-
-  return reranked;
+  const evidence = diversify(scored, topK).map((e, i) => ({ ...e, tag: `S${i + 1}` }));
+  return { evidence, effectiveQuery, usedVectorSearch: queryEmbedding !== null };
 }
 
-/**
- * Builds structured evidence prompt context with strict source boundaries
- */
+/** Builds the evidence block for the prompt. Each block carries a tag the model cites as [S1]. */
 export function buildEvidenceContext(evidence: RetrievedEvidence[]): string {
-  if (evidence.length === 0) {
-    return 'NO DOCUMENT EVIDENCE RETRIEVED.';
-  }
-
-  const contextBlocks = evidence.map((e, idx) => {
-    const c = e.chunk;
-    return `
---- START EVIDENCE BLOCK [ID: ${e.citationId}] ---
-DOCUMENT NAME: "${c.metadata.document_name}"
-PAGE NUMBER: ${c.page_number}
-SECTION: "${c.metadata.heading || c.metadata.section || 'General'}"
-CONTENT:
-${c.content}
---- END EVIDENCE BLOCK [ID: ${e.citationId}] ---
-`.trim();
-  });
-
-  return contextBlocks.join('\n\n');
+  if (evidence.length === 0) return 'NO DOCUMENT EVIDENCE RETRIEVED.';
+  return evidence
+    .map((e) => {
+      const c = e.chunk;
+      return [
+        `<source id="${e.tag}" document="${(c.metadata.document_name || '').replace(/"/g, "'")}" page="${c.page_number}" section="${(c.metadata.heading || c.metadata.section || 'General').replace(/"/g, "'")}">`,
+        c.content,
+        `</source>`,
+      ].join('\n');
+    })
+    .join('\n\n');
 }
