@@ -138,10 +138,26 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streamingText]);
 
-  // Set default reader doc when documents change
+  function selectReader(doc: DocumentItem) {
+    setReaderDocument(doc);
+    setReaderPage(1);
+    setReference(undefined);
+    if (chatScopeMode === 'single') setSingleDocId(doc.id);
+  }
+
+  function useOpenDocument() {
+    const doc = documents.find(d => d.id === readerDocument?.id) ?? documents[0];
+    if (!doc) return;
+    if (doc.id !== readerDocument?.id) selectReader(doc);
+    setSingleDocId(doc.id);
+    setChatScopeMode('single');
+  }
+
   useEffect(() => {
-    if (!readerDocument && documents.length > 0) {
-      setReaderDocument(documents[0]);
+    if (!readerDocument || !documents.some(d => d.id === readerDocument.id)) {
+      setReaderDocument(documents[0] ?? null);
+      setReaderPage(1);
+      setReference(undefined);
     }
   }, [documents, readerDocument]);
 
@@ -308,13 +324,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </button>
 
             <button
-              onClick={() => {
-                setChatScopeMode('single');
-                if (!singleDocId && documents.length > 0) {
-                  setSingleDocId(documents[0].id);
-                  setReaderDocument(documents[0]);
-                }
-              }}
+              onClick={useOpenDocument}
               className={`py-1.5 px-2 rounded-lg font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 chatScopeMode === 'single'
                   ? 'bg-accent text-black shadow-sm font-black'
@@ -383,8 +393,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
                       <div
                         onClick={() => {
-                          setReaderDocument(doc);
-                          setReaderPage(1);
+                          selectReader(doc);
                           setSources(true);setRightPanelTab('reader');
                         }}
                         className="text-xs font-bold text-white hover:text-accent truncate cursor-pointer uppercase tracking-wide"
@@ -432,7 +441,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           e.stopPropagation();
                           setChatScopeMode('single');
                           setSingleDocId(doc.id);
-                          setReaderDocument(doc);
+                          selectReader(doc);
                         }}
                         className="text-[9px] font-bold text-accent hover:underline uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                         title="Chat only with this document"
@@ -506,13 +515,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               </button>
 
               <button
-                onClick={() => {
-                  setChatScopeMode('single');
-                  if (!singleDocId && documents.length > 0) {
-                    setSingleDocId(documents[0].id);
-                    setReaderDocument(documents[0]);
-                  }
-                }}
+                onClick={useOpenDocument}
                 className={`px-3 py-1 rounded-full font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
                   chatScopeMode === 'single'
                     ? 'bg-white text-black shadow-sm font-black'
@@ -534,7 +537,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 onChange={(e) => {
                   setSingleDocId(e.target.value);
                   const chosen = documents.find((d) => d.id === e.target.value);
-                  if (chosen) setReaderDocument(chosen);
+                  if (chosen) selectReader(chosen);
                 }}
                 className="bg-surface text-white border border-white/20 text-[10px] rounded-lg px-2.5 py-1 uppercase tracking-wide font-medium focus:outline-none focus:border-accent max-w-[170px] truncate cursor-pointer"
                 title="Selected document to chat with"
@@ -794,10 +797,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               {documents.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setChatScopeMode('single');
-                    if (!singleDocId && documents.length > 0) setSingleDocId(documents[0].id);
-                  }}
+                  onClick={useOpenDocument}
                   className="text-[10px] text-accent hover:underline uppercase font-bold tracking-wider shrink-0 ml-2 cursor-pointer"
                 >
                   Chat with 1 doc only →
@@ -892,7 +892,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         </div>
 
         {rightPanelTab==='reader' && documents.length>0&&<select className="bg-surface border-b border-white/10 text-sm p-3" aria-label="Select source document" value={readerDocument?.id||''}
-          onChange={e=>{setReaderDocument(documents.find(d=>d.id===e.target.value)||null);setReaderPage(1);setReference(undefined)}}>
+          onChange={e=>{const doc = documents.find(d => d.id === e.target.value); if (doc) selectReader(doc)}}>
           {documents.map(d=><option key={d.id} value={d.id}>{d.name} · v{d.revision||1}</option>)}
         </select>}
         {/* Tab Content */}
