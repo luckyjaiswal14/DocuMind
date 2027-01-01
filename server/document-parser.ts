@@ -29,9 +29,16 @@ export async function parsePdfDocument(
   let fullText = '';
 
   try {
+    // PDF.js uses DOMMatrix at module initialization. Load only the JS geometry
+    // implementation so text extraction works without native canvas binaries.
+    if (typeof globalThis.DOMMatrix === 'undefined') {
+      const geometry = await import('@napi-rs/canvas/geometry.js');
+      globalThis.DOMMatrix = geometry.default.DOMMatrix;
+    }
+    await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
     const { PDFParse } = await import('pdf-parse');
-    const parser = new PDFParse({ data: buffer });
-    const textResult = await parser.getText();
+    const parser = new PDFParse({ data: buffer, isEvalSupported: false });
+    const textResult = await parser.getText().finally(() => parser.destroy().catch(() => undefined));
     pageCount = textResult.total || 1;
     fullText = textResult.text || '';
 
@@ -43,12 +50,6 @@ export async function parsePdfDocument(
           content: cleaned || `[Empty Page ${p.num || pages.length + 1}]`,
         });
       }
-    }
-
-    try {
-      await parser.destroy();
-    } catch {
-      // Ignore destroy failure
     }
 
     if (!pages.some(page => !page.content.startsWith('[Empty Page '))) {
