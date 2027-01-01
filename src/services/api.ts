@@ -121,8 +121,8 @@ export const api = {
   async getDocuments(workspaceId?: string): Promise<DocumentItem[]> {
     return (await request(workspaceId ? `/documents?workspaceId=${workspaceId}` : '/documents')).documents || [];
   },
-  async getDocument(id: string): Promise<DocumentItem & { pages: DocumentPage[]; chunk_count: number }> {
-    return (await request(`/documents/${id}`)).document;
+  async getDocument(id: string, signal?: AbortSignal): Promise<DocumentItem & { pages: DocumentPage[]; chunk_count: number }> {
+    return (await request(`/documents/${id}`, { signal })).document;
   },
   async getDocumentDownloadUrl(id: string): Promise<string> {
     return (await request(`/documents/${id}/download-url`)).url;

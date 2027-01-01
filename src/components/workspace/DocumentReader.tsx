@@ -38,31 +38,38 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (document?.id) {
-      loadPages(document.id);
-    }
-  }, [document?.id]);
+  const [attempt, retry] = useState(0);
+  const [loadError, setLoadError] = useState('');
+  const [slow, setSlow] = useState(false);
 
   useEffect(() => {
-    if (initialPage && initialPage > 0) {
-      setCurrentPage(initialPage);
-    }
-  }, [initialPage]);
-
-  const loadPages = async (docId: string) => {
+    if (!document?.id) return;
+    const controller = new AbortController();
     setIsLoading(true);
-    try {
-      const fullDoc = await api.getDocument(docId);
-      if (fullDoc.pages) {
-        setPages(fullDoc.pages);
-      }
-    } catch (err) {
-      console.error('Failed to load document pages:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    setSlow(false);
+    setLoadError('');
+    setPages([]);
+    const timer = window.setTimeout(() => setSlow(true), 12000);
+    api.getDocument(document.id, controller.signal)
+      .then(doc => {
+        if (!controller.signal.aborted) setPages(doc.pages ?? []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadError('Couldn’t load this source. Check your connection and workspace access.');
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [document?.id, attempt]);
+
+  useEffect(() => {
+    if (initialPage > 0) setCurrentPage(initialPage);
+  }, [initialPage]);
 
   const activePageData = pages.find((p) => p.page_number === currentPage && p.document_id === document?.id);
   const highlight = React.useRef<HTMLElement>(null);
@@ -203,10 +210,13 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
 
       {/* Page Canvas / Text Area */}
       <div className="flex-1 overflow-y-auto p-6 bg-ink flex justify-center">
-        {isLoading ? (
+        {loadError ? (
+          <div role="alert">{loadError} <button className="text-accent underline" onClick={() => retry(n => n + 1)}>Retry</button></div>
+        ) : isLoading ? (
           <div className="flex flex-col items-center justify-center h-48 text-white/40 text-xs">
             <div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin mb-2" />
             <span className="uppercase tracking-wider font-bold text-[10px]">Loading Page {currentPage}...</span>
+            {slow && <button className="text-accent underline mt-3" onClick={() => retry(n => n + 1)}>Taking too long? Retry this page</button>}
           </div>
         ) : (
           <div

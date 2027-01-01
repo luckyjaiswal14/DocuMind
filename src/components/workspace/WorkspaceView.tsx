@@ -714,8 +714,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           Sources:
                         </span>
                         {msg.selectionModel&&<button className="text-accent text-xs" disabled={!!submissions[msg.id]} onClick={async()=>{
+                        submitted(s=>({...s,[msg.id]:'Saving…'}));
                         try{await post('/messages/'+msg.id+'/submit',{});submitted(s=>({...s,[msg.id]:'Saved in Evidence & review'}))}
-                        catch(e){window.alert(e instanceof Error?e.message:'Unable to save')}
+                        catch(e){submitted(s=>({...s,[msg.id]:''}));window.alert(e instanceof Error?e.message:'Unable to save')}
                         }}>{submissions[msg.id]||'Submit exact quotes for review'}</button>}
                         {msg.citations.map((cite) => (
                           <button
