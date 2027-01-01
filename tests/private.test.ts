@@ -31,7 +31,7 @@ vi.mock('../server/gemini', () => ({
       };
     const { passages } = JSON.parse(contents);
     return {
-      text: JSON.stringify(passages.filter((p) => p.text.includes('5 business days')).map((p) => p.key)),
+      text: JSON.stringify([{text: 'You have 5 business days to respond.', keys: passages.filter((p) => p.text.includes('5 business days')).map((p) => p.key)}]),
     };
   },
 }));

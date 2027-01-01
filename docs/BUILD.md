@@ -14,7 +14,7 @@ The PDF supplied the intake and evidence targets. Figma metadata confirmed the s
 
 ## Private workspace
 
-Sign in through /#signin. A new user gets an owner workspace. In Evidence & review → Access, use a registered collaborator's user ID to grant a requester or reviewer role. They can find their ID in the same view. The owner manages the record and permissions. Members can read all ready workspace versions and submit comparisons or strict chat answers. Reviewers and owners can append decisions. Conversations remain individual.
+Sign in through /#signin. A new user gets an owner workspace. In Evidence & review → Access, use a registered collaborator's user ID to grant a requester or reviewer role. They can find their ID in the same view. The owner manages the record and permissions. Members can read all ready workspace versions and submit comparisons or the exact quotes behind strict chat answers. Reviewers and owners can append decisions. Conversations remain individual.
 
 In Versions, upload a TXT dated 2025-01-01 containing “Respond within 10 business days of receipt.” Select that record and add the new PDF effective 2026-04-01 with “Respond within 5 business days of receipt.” In Compare, choose 2026-05-12 and search for “business days”. With both periods open the run reports conflict. Set the older version's exclusive end to 2026-04-01 with Supersede. Compare again. Inspect each citation, review and export. The effective date is admin metadata. When the ISO date occurs in the document its passage is linked too. Optional calculations support one USD, EUR or INR rate per named unit and a positive integer quantity. The exported trace retains the cited rate and labels the user input.
 
@@ -32,7 +32,7 @@ All routes use /api and the signed-in bearer token. Missing or restricted rows r
 | POST /documents/:id/lifecycle | action of supersede with endsOn, revoke or reindex |
 | GET /search | workspaceId, q and optional documentId |
 | POST /controls/:workspace/runs | recordId, asOf, phrase, optional quantity and unit |
-| POST /messages/:id/submit | Freeze a strict answer and its verified sources for review |
+| POST /messages/:id/submit | Freeze verified quotes from a strict answer for review |
 | GET /runs/:id | Frozen snapshot, stale flag and decisions |
 | POST /runs/:id/reviews | verdict and rationale |
 | GET /runs/:id/export | Authorized JSON evidence bundle |

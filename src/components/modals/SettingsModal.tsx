@@ -124,11 +124,10 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose, user, onSignOu
               <section>
                 <h3 className="text-xs uppercase tracking-wider text-muted mb-2">How answers are checked</h3>
                 <ul className="text-sm text-white/70 space-y-1.5 list-disc pl-5 leading-relaxed">
-                  <li>Answers are generated only from retrieved passages and must cite them as numbered sources.</li>
-                  <li>Citations that do not match a retrieved passage are removed, never re-pointed.</li>
-                  <li>Each statement is checked for overlap with the passage it cites. This is a heuristic, not proof.</li>
-                  <li>Sums written as “a + b = c” are recomputed exactly.</li>
-                  <li>Strict mode refuses when the documents don’t contain the answer.</li>
+                  <li>Strict answers explain the sources in everyday language. Open a numbered link to read the exact passage.</li>
+                  <li>DocuMind checks passage locations and numeric values. A correct citation can still accompany a mistaken interpretation.</li>
+                  <li>If a strict answer cannot be verified, try a more specific question or select another source.</li>
+                  <li>Review submissions contain the original quotes. Relaxed mode can also include outside context.</li>
                 </ul>
               </section>
             </div>

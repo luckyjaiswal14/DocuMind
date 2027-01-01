@@ -653,7 +653,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
                     {/* Markdown Content */}
                     <div className="prose prose-invert prose-xs max-w-none prose-p:my-1.5 prose-headings:text-white prose-ul:my-1.5 prose-li:my-0.5 font-body">
-                      {msg.selectionModel?<div className="whitespace-pre-wrap">{msg.content}</div>:<ReactMarkdown components={{img:()=>null}} remarkPlugins={[remarkGfm]}>
+                      {msg.selectionModel?<div className="whitespace-pre-wrap">{msg.content.split(/(\[S\d+\])/g).map((part, i) => {
+                        const cite = msg.citations?.find(c => '[' + c.source_tag + ']' === part);
+                        return cite ? (
+                          <button key={i} className="text-accent text-xs underline underline-offset-2"
+                            title={cite.quoted_text}
+                            aria-label={cite.source_tag + ', ' + cite.document_name + ', page ' + cite.page_number}
+                            onClick={() => handleCitationClick(cite.document_id, cite.page_number, cite)}>
+                            {part}
+                          </button>
+                        ) : part;
+                      })}</div>:<ReactMarkdown components={{img:()=>null}} remarkPlugins={[remarkGfm]}>
                         {msg.content}
                       </ReactMarkdown>}
                     </div>
@@ -703,7 +713,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         {msg.selectionModel&&<button className="text-accent text-xs" disabled={!!submissions[msg.id]} onClick={async()=>{
                         try{await post('/messages/'+msg.id+'/submit',{});submitted(s=>({...s,[msg.id]:'Saved in Evidence & review'}))}
                         catch(e){window.alert(e instanceof Error?e.message:'Unable to save')}
-                        }}>{submissions[msg.id]||'Submit for review'}</button>}
+                        }}>{submissions[msg.id]||'Submit exact quotes for review'}</button>}
                         {msg.citations.map((cite) => (
                           <button
                             key={cite.id}

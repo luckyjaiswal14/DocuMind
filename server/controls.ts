@@ -387,7 +387,7 @@ export function controls(api: Router, secured: Secure) {
         temperature: 0,
         phrase: m.metadata.query,
         verification: m.metadata.verification,
-        answer: m.content,
+        answer: anchors.map((a, i) => a.quote + ' [S' + (i + 1) + ']').join('\n\n'),
         status: 'Needs review',
         asOf: m.created_at.slice(0, 10),
       };

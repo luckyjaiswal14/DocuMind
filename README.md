@@ -2,7 +2,7 @@
 
 **Private, evidence-first document intelligence for research and review.**
 
-[![Live application](https://img.shields.io/badge/Live-DocuMind-F27D26?style=for-the-badge)](https://documid11.vercel.app/)
+[![Live application](https://img.shields.io/badge/Live-DocuMind-F27D26?style=for-the-badge)](https://documind14.vercel.app/)
 [![React](https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
@@ -10,6 +10,10 @@
 [![Gemini](https://img.shields.io/badge/Google-Gemini-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
 
 DocuMind lets users upload documents, search exact passages, ask grounded questions, study key information and compare dated versions. Answers are tied to source documents, page locations and verifiable text offsets rather than presented as unsupported chat output.
+
+<p align="center">
+  <img src="docs/assets/screenshots/auth1360.png" alt="DocuMind sign-in screen" width="900">
+</p>
 
 ---
 
@@ -20,7 +24,7 @@ DocuMind lets users upload documents, search exact passages, ask grounded questi
 - **Private libraries:** Organize documents in workspaces with document-level search, status, progress and retry handling.
 - **Document study:** Generate summaries, entities, insights and quizzes from ready indexed records.
 - **Version-aware comparison:** Compare document revisions across effective dates and identify overlapping or conflicting periods.
-- **Review workflow:** Submit answers for review, record decisions and export authorized evidence bundles.
+- **Review workflow:** Submit original passages for review, record decisions and export authorized evidence bundles.
 - **Role-based access:** Support requester, reviewer and administrator roles inside a workspace.
 - **Resumable ingestion:** Continue PDF or text processing after interruption or a temporary provider quota failure.
 
@@ -77,7 +81,7 @@ flowchart LR
 4. The API creates the document record, extracts text, chunks it, requests embeddings and saves results in Postgres.
 5. Repeated processing calls persist progress and allow ingestion to resume rather than restarting from the beginning.
 6. Retrieval combines pgvector similarity with PostgreSQL full-text ranking and optional workspace or document filters.
-7. Grounded answers are generated from retrieved source blocks, checked for supported claims and mapped back to real passages.
+7. In strict mode, Gemini drafts a conversational answer with passage identifiers. The API resolves those identifiers against stored text and creates numbered links to the original pages.
 
 ### Repository layout
 
@@ -216,7 +220,7 @@ NODE_ENV=production PORT=3000 npm run dev
 ## Security Model
 
 - Supabase Auth owns sign-in, passwords and session refresh.
-- Every API route requires a valid bearer token.
+- Workspace and document routes require a valid bearer token. The health endpoint is public.
 - Database access uses a request-scoped client with row-level security.
 - Storage objects remain private and are stored under the authenticated user's workspace path.
 - The server never requires a Supabase service-role key or database password.
@@ -227,7 +231,11 @@ NODE_ENV=production PORT=3000 npm run dev
 
 ## Evidence and Accuracy
 
-DocuMind is designed to make source provenance visible and verifiable. A citation can be opened, but relevance and completeness still require human review. Strict mode declines extractively unsupported answers; relaxed answers are conversational and should not be submitted as approved evidence.
+**Strict mode** gives a direct explanation with numbered links. Select a link to inspect the exact source. The server rejects unknown passage IDs, mismatched offsets and numeric tokens absent from the cited text. These checks establish provenance. Human reviewers still need to check meaning, context and completeness.
+
+**Review and export** preserve the exact quotes and their source versions. The conversational paraphrase stays in the research thread. Relaxed mode can add separately labeled background context.
+
+Before a wider rollout, run the [release checks](docs/RELEASE-CHECK.md) against the target deployment. Verify enabled sign-in providers, complete real callback and account recovery flows, and test permissions with separate accounts.
 
 PDF layouts, OCR quality, complex tables and semantic interpretation can affect results. Verify important decisions against the original source.
 
@@ -255,4 +263,3 @@ Contributions are welcome. Before submitting a change:
 2. Add or update relevant tests.
 3. Run `npm run lint`, `npm test` and `npm run build`.
 4. Avoid committing `.env`, credentials, build outputs or generated archives.
-
