@@ -1,87 +1,262 @@
 # DocuMind
 
-**From question to proof.** Search private documents, open the passage behind an answer, and review which version applied on a given date.
+**Private, evidence-first document intelligence for research and review.**
 
-[Open DocuMind](https://documid11.vercel.app/) · [Deployment](docs/DEPLOYMENT.md) · [Authentication](docs/AUTH.md) · [Database migrations](supabase/migrations)
+[![Live application](https://img.shields.io/badge/Live-DocuMind-F27D26?style=for-the-badge)](https://documid11.vercel.app/)
+[![React](https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![Supabase](https://img.shields.io/badge/Supabase-Postgres-3FCF8E?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com/)
+[![Gemini](https://img.shields.io/badge/Google-Gemini-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
 
-![DocuMind sign-in screen](docs/auth1360.png)
+DocuMind lets users upload documents, search exact passages, ask grounded questions, study key information and compare dated versions. Answers are tied to source documents, page locations and verifiable text offsets rather than presented as unsupported chat output.
 
-## Working with documents
+<p align="center">
+  <img src="docs/assets/screenshots/auth1360.png" alt="DocuMind sign-in screen" width="900">
+</p>
 
-| Task | Where to start | What to check |
-| --- | --- | --- |
-| Find a passage | **Search** | Limit the search to a version and open a result in the reader. |
-| Answer a question | **Research** | Follow a numbered source to the page and highlighted text. Strict mode can decline questions without evidence. |
-| Study a document | **Documents** | Explore a summary, quiz, entity list or insights. Check the original passages before relying on a conclusion. |
-| Compare documents | **Insights → Compare two documents** | Examine similarities and differences across two ready documents. |
-| Decide which release applies | **Evidence & review → Compare** | Choose a record, date and exact phrase. Check both versions and resolve overlapping dates. |
-| Record a decision | **Review** | Enter a verdict and rationale. Export requires an approved run with current evidence. |
+---
 
-Upload searchable PDFs or UTF-8 text files, up to **25 MB each** and **five files per selection**. Administrators can also paste plain text when creating a version. Scanned pages require OCR before upload.
+## What DocuMind Provides
 
-### Version and access rules
+- **Grounded research:** Ask strict or relaxed questions and follow numbered citations back to the originating passage.
+- **Evidence reader:** Open source pages, highlight exact text and inspect the evidence used for a response.
+- **Private libraries:** Organize documents in workspaces with document-level search, status, progress and retry handling.
+- **Document study:** Generate summaries, entities, insights and quizzes from ready indexed records.
+- **Version-aware comparison:** Compare document revisions across effective dates and identify overlapping or conflicting periods.
+- **Review workflow:** Submit answers for review, record decisions and export authorized evidence bundles.
+- **Role-based access:** Support requester, reviewer and administrator roles inside a workspace.
+- **Resumable ingestion:** Continue PDF or text processing after interruption or a temporary provider quota failure.
 
-Versions share a record ID. The effective date is inclusive and the supersession date is exclusive. If version 1 ends on 1 April and version 2 starts on 1 April, a comparison for that day selects version 2. Adding a new version alone does not end the previous one.
+## Architecture
 
-| Role | Access |
+```mermaid
+flowchart LR
+    U["Browser / React 19"]
+
+    subgraph Local["Local development"]
+        V["Vite middleware"]
+        S["Express dev server"]
+    end
+
+    subgraph Cloud["Production deployment"]
+        VF["Vercel SPA"]
+        API["Express API<br/>api/index.ts"]
+    end
+
+    subgraph Supabase["Supabase"]
+        AUTH["Auth<br/>JWT verification"]
+        DB[("Postgres + pgvector")]
+        RLS["Row-level security"]
+        ST["Private documents bucket"]
+    end
+
+    G["Google Gemini"]
+
+    U -->|"SPA assets"| VF
+    U -->|"Local assets"| V
+    V --> S
+
+    U -->|"Signed bearer token / REST"| API
+    U -->|"Direct signed upload"| ST
+    U -->|"Sign in / refresh"| AUTH
+
+    S -->|"Create app routes"| API
+    API -->|"Validate JWT"| AUTH
+    API -->|"Authenticated, user-scoped queries"| RLS
+    RLS --> DB
+
+    ST -->|"Signed download for parsing"| API
+    API -->|"Chunk text, embeddings, grounded answers"| G
+    G -->|"Vectors and model responses"| API
+    API -->|"Read / write results"| DB
+    DB -->|"Hybrid vector + keyword search"| API
+```
+
+### Request and ingestion flow
+
+1. Supabase Auth signs in the user and issues a bearer token.
+2. The Express API verifies the token and creates a request-scoped, user-authenticated database client.
+3. The browser receives a signed storage upload URL; document bytes go directly to Supabase Storage.
+4. The API creates the document record, extracts text, chunks it, requests embeddings and saves results in Postgres.
+5. Repeated processing calls persist progress and allow ingestion to resume rather than restarting from the beginning.
+6. Retrieval combines pgvector similarity with PostgreSQL full-text ranking and optional workspace or document filters.
+7. Grounded answers are generated from retrieved source blocks, checked for supported claims and mapped back to real passages.
+
+### Repository layout
+
+```text
+DocuMind/
+├── api/
+│   └── index.ts                 # Vercel serverless Express entry point
+├── docs/
+│   ├── assets/
+│   │   ├── screenshots/         # Application and workflow captures
+│   │   └── media/               # Recorded walkthrough media
+│   ├── AUTH.md                  # Authentication and provider setup
+│   ├── BUILD.md                 # Integration and verification report
+│   └── DEPLOYMENT.md            # Production deployment guide
+├── public/
+│   ├── favicon.svg
+│   └── fonts/
+├── scripts/
+│   ├── doctor.mjs               # Environment and service diagnostics
+│   └── auth-smoke.mjs           # Authentication smoke check
+├── server/
+│   ├── app.ts                   # Express routes and error handling
+│   ├── repo.ts                  # Postgres data access
+│   ├── ingest.ts                # Resumable ingestion state machine
+│   ├── document-parser.ts       # PDF, DOCX and text extraction
+│   ├── retrieval.ts             # Hybrid vector and keyword retrieval
+│   ├── verification.ts          # Citation and claim verification
+│   ├── intelligence.ts          # Summaries, insights and grounded answers
+│   └── supabase.ts              # JWT validation and authenticated clients
+├── src/
+│   ├── auth/                    # Sign-in and account UI
+│   ├── components/              # Application panels and controls
+│   ├── services/                # Browser API and Supabase clients
+│   ├── App.tsx                  # Main application shell
+│   └── main.tsx                 # React entry point
+├── supabase/
+│   └── migrations/              # Ordered database and storage migrations
+├── tests/
+│   ├── *.test.ts                # Logic, API and database tests
+│   └── *.test.tsx               # UI and browser smoke tests
+├── server.ts                    # Local development server
+├── vercel.json                  # Build and API routing configuration
+└── vite.config.ts               # Vite, React and Vitest configuration
+```
+
+---
+
+## Core Technology
+
+| Area | Technology |
 | --- | --- |
-| Requester | Read available sources, research questions and submit evidence for review. |
-| Reviewer | Inspect evidence and record decisions. |
-| Administrator | Manage access, upload and retire versions, review results and run evaluations. |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS |
+| API | Express 4, Node.js 20+ |
+| Database | Supabase Postgres, pgvector, full-text search |
+| Authentication | Supabase Auth with JWT bearer tokens |
+| Storage | Private Supabase Storage bucket |
+| AI | Google Gemini for embeddings and text generation |
+| Document parsing | PDF extraction, Mammoth DOCX parsing, UTF-8 text |
+| Testing | Vitest, PGlite/pgvector, React UI smoke tests, Playwright |
+| Hosting | Vercel serverless functions and static SPA |
 
-The workspace owner is the administrator. Add an existing account by its Supabase user ID in **Evidence & review → Access**. Revoking a version restricts future access and closes workspace conversations. Previously issued file URLs can remain valid for up to 45 seconds. Copies already downloaded remain outside the application's control.
+## Local Setup
 
-## Local development
+### Prerequisites
 
-Use Node.js 24, npm, a Supabase project and a Gemini API key.
+- Node.js 20 or newer
+- npm
+- A Supabase project
+- A Google Gemini API key
 
-```sh
+### Installation
+
+```bash
 git clone https://github.com/luckyjaiswal14/DocuMind.git
 cd DocuMind
 npm ci
 cp .env.example .env.local
 ```
 
-For a new Supabase project, apply the five [SQL migrations](supabase/migrations) once in filename order. Back up an existing project before upgrading and apply only outstanding migrations. Configure email authentication and allow the local callback URL under Supabase Authentication. See [provider setup](docs/AUTH.md) for Google, Apple and Microsoft.
+Fill in the browser and server variables in `.env.local`.
 
 | Variable | Scope | Purpose |
 | --- | --- | --- |
-| `VITE_SUPABASE_URL` | Browser and server | Supabase project URL |
-| `VITE_SUPABASE_ANON_KEY` | Browser and server | Public client key for the same project |
-| `GEMINI_API_KEY` | Server only | Embeddings, answers and document analysis |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Optional fallbacks | The Vite pair takes precedence so the client and API use the same project. |
-| `GEMINI_TEXT_MODEL`, `GEMINI_TEXT_FALLBACK_MODELS` | Optional server settings | Primary text model and comma-separated fallbacks |
-| `GEMINI_EMBEDDING_MODEL` | Optional server setting | Must produce 768-dimensional vectors. Reindex before switching embedding models. |
-| `ENABLE_LLM_VERIFICATION` | Optional server setting | Set to `true` for additional model-based verification. |
+| `VITE_SUPABASE_URL` | Browser and API | Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | Browser and API | Public Supabase key; never use a service-role key |
+| `SUPABASE_URL` | API | Optional server fallback for the project URL |
+| `SUPABASE_ANON_KEY` | API | Optional server fallback for the public key |
+| `GEMINI_API_KEY` | API only | Required for embeddings and model operations |
+| `GEMINI_TEXT_MODEL` | API only | Optional primary text model |
+| `GEMINI_TEXT_FALLBACK_MODELS` | API only | Optional comma-separated text model fallbacks |
+| `GEMINI_EMBEDDING_MODEL` | API only | Optional embedding model; reindex after changing models |
+| `ENABLE_LLM_VERIFICATION` | API only | Set to `true` to enable an additional model-based claim audit |
 
-Keep secrets out of Git and browser variables. The application uses the caller's Supabase session and requires neither a service-role key nor a database password at runtime.
+Apply the SQL migrations once, in filename order:
 
-```sh
+```text
+20260902_init_documind_schema.sql
+20261213_documind_v2_vercel.sql
+20261231_provenance.sql
+20270101_controls.sql
+20270102_signed_reads.sql
+```
+
+Use the Supabase SQL editor or CLI, and back up an existing database before upgrading. See [the deployment guide](docs/DEPLOYMENT.md) and [authentication setup](docs/AUTH.md).
+
+### Start
+
+```bash
 npm run doctor
 npm run dev
 ```
 
-Open [the local application](http://localhost:3000/), sign in and run **Settings → Connection test**. Use the same hostname and port throughout a session. Chrome stores sessions separately for localhost, the loopback IP address and production.
+Open **http://localhost:3000**. Create or sign in to an account, then open **Settings → Connection test** to verify Supabase schema, Storage, embeddings and the text model.
 
-## Architecture
-
-- **Client** — React 19, TypeScript, Vite, Tailwind CSS and PDF.js. The reader checks the document fingerprint and resolves stored text offsets before highlighting a citation.
-- **API** — Express runs locally and through [the Vercel entry point](api/index.ts). Supabase authenticates requests. PostgreSQL row-level policies restrict records and storage access.
-- **Indexing** — Files upload directly to private Supabase Storage. The server extracts pages, splits text into chunks and saves embeddings in pgvector. Indexing can resume after temporary quota limits.
-- **Retrieval** — Keyword and vector searches identify candidate passages. Strict mode selects original text with verifiable page offsets. Study tools sample passages and can omit material from long documents.
-
-An exact quote verifies wording and location. Relevance, interpretation and completeness still require human judgment. Use a dated comparison for release decisions.
-
-## Verification and deployment
+## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `npm run lint` | Check TypeScript across the client, API and tests. |
-| `npm test` | Run the standard automated suite. |
-| `npm run test:private` | Run the isolated Chromium workflow after installing Chromium with `npx playwright install chromium`. |
-| `npm run build` | Build the browser application into `dist/`. |
-| `NODE_ENV=production PORT=3000 npm run dev` | Serve the compiled client and API together locally. |
+| `npm run dev` | Start the Express and Vite development server |
+| `npm run doctor` | Validate environment variables and service connectivity |
+| `npm run lint` | Run TypeScript checking |
+| `npm run typecheck` | Run the same check with an explicit typecheck script |
+| `npm test` | Run the Vitest suite |
+| `npm run test:private` | Build and run the isolated private-workflow browser test |
+| `npm run build` | Produce the optimized browser bundle in `dist/` |
+| `npm run preview` | Preview the production build |
+| `npm run clean` | Remove generated build output |
 
-For Vercel, import the repository root, set the production variables above, and allow the production origin in Supabase. [vercel.json](vercel.json) configures the Vite build and API routes. Redeploy after changing browser variables. Check [API health](https://documid11.vercel.app/api/health), then sign in and run the connection test. A successful static build alone does not verify authentication, storage or model access.
+For a production-like local build:
 
-For troubleshooting and rollback, see the [deployment guide](docs/DEPLOYMENT.md). The [integration report](docs/BUILD.md) documents earlier verification runs and their limitations.
+```bash
+npm run build
+NODE_ENV=production PORT=3000 npm run dev
+```
+
+## Security Model
+
+- Supabase Auth owns sign-in, passwords and session refresh.
+- Every API route requires a valid bearer token.
+- Database access uses a request-scoped client with row-level security.
+- Storage objects remain private and are stored under the authenticated user's workspace path.
+- The server never requires a Supabase service-role key or database password.
+- Gemini API credentials exist only on the server.
+- Document text is treated as untrusted content and fenced from system instructions.
+- Signed downloads are short-lived; revocation also blocks future signed reads.
+- Downloaded copies cannot be recalled from a recipient's local device.
+
+## Evidence and Accuracy
+
+DocuMind is designed to make source provenance visible and verifiable. A citation can be opened, but relevance and completeness still require human review. Strict mode declines extractively unsupported answers; relaxed answers are conversational and should not be submitted as approved evidence.
+
+PDF layouts, OCR quality, complex tables and semantic interpretation can affect results. Verify important decisions against the original source.
+
+## Verification and Limitations
+
+The repository includes logic, SQL, API, UI and private-workflow tests. Live integration also depends on a correctly configured Supabase project and available Gemini quota.
+
+Not covered by a single automated pass:
+
+- Browser compatibility across every device and PDF
+- Production provider quotas and billing
+- Large-corpus retrieval quality
+- Deep manual accessibility and contrast review
+- Semantic precision for every document type
+
+See [the integration report](docs/BUILD.md) for verification evidence and known boundaries.
+
+---
+
+## Contributing
+
+Contributions are welcome. Before submitting a change:
+
+1. Create a focused branch.
+2. Add or update relevant tests.
+3. Run `npm run lint`, `npm test` and `npm run build`.
+4. Avoid committing `.env`, credentials, build outputs or generated archives.
+
