@@ -369,7 +369,14 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
         />
 
         <main className="flex-1 min-h-0 flex overflow-hidden">
-          {['controls','review','runs'].includes(tab) && currentWorkspace && <Controls initialTab={tab==='controls'?'Versions':tab==='runs'?'Runs':'Reviews'} key={currentWorkspace.id+tab} workspace={currentWorkspace} userId={user!.id} refresh={()=>{loadDocuments(currentWorkspace.id);loadConversations(currentWorkspace.id);setActiveConversationId(null);setReaderDoc(null);bump()}}/>}
+          {['controls','review','runs'].includes(tab) && currentWorkspace && <Controls initialTab={tab==='controls'?'Versions':tab==='runs'?'Runs':'Reviews'} key={currentWorkspace.id+tab} workspace={currentWorkspace} userId={user!.id} refresh={() => {
+              void loadDocuments(currentWorkspace.id);
+              void loadConversations(currentWorkspace.id);
+              void refreshWorkspaces().catch(() => flash('Could not refresh workspace counts.'));
+              setActiveConversationId(null);
+              setReaderDoc(null);
+              bump();
+            }}/>}
           {tab === 'dashboard' && (currentWorkspace?
             <DashboardHome key={currentWorkspace.id} workspace={currentWorkspace} documents={documents}
               threads={conversations} navigate={setTab}
