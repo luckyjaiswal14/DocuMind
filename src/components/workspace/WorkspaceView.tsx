@@ -85,8 +85,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [singleDocId, setSingleDocId] = useState<string | null>(null);
   
   // Right-hand Panel state
-  const [sources,setSources]=useState(false)
-  const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'reader'>('inspector');
+  const [sources,setSources]=useState(()=>window.matchMedia('(min-width: 1280px)').matches)
+  const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'reader'>('reader');
   const [inspectorMessage, setInspectorMessage] = useState<Message | null>(null);
   const [readerDocument, setReaderDocument] = useState<DocumentItem | null>(null);
   const [readerPage, setReaderPage] = useState<number>(1);
@@ -128,6 +128,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     if (localConversationId) {
       loadMessages(localConversationId);
     } else {
+      messageRequest.current++;
       setMessages([]);
       setInspectorMessage(null);
     }
@@ -144,9 +145,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   }, [documents, readerDocument]);
 
+  const messageRequest = useRef(0);
   const loadMessages = async (convId: string) => {
+    const request = ++messageRequest.current;
     try {
       const msgs = await api.getMessages(convId);
+      if (request !== messageRequest.current) return;
       setMessages(msgs);
       if (msgs.length > 0) {
         const lastAsst = msgs.slice().reverse().find((m) => m.role === 'assistant');
@@ -162,6 +166,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     if (!query.trim() || isLoading || !workspace) return;
 
     if(chatScopeMode==='selected'&&(!selection.length||selection.some(id=>!documents.some(d=>d.id===id)))){window.alert('Select available versions first.');return}
+    const ready = documents.filter(doc => doc.processing_status === 'ready' &&
+      (chatScopeMode === 'all' || (chatScopeMode === 'single' ? doc.id === singleDocId : selection.includes(doc.id))));
+    const overview = /^(?:please\s+)?(?:(?:provide|give me|write|create|generate)\s+(?:an?\s+)?(?:executive\s+)?summary of|summari[sz]e)\s+(?:(?:the|this|my)\s+)?(?:uploaded\s+)?(?:document|book|pdf|file)(?: with key findings and structure)?[.!?]*$/i;
+    if (ready.length === 1 && overview.test(query.trim())) {
+      setInputQuery('');
+      onOpenSummarizeModal(ready[0]);
+      return;
+    }
     setInputQuery('');
     setIsLoading(true);
     setStreamingText('');
@@ -199,8 +211,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         },
       });
 
+      messageRequest.current++;
       setMessages((prev) => [
-        ...prev.filter((m) => m.id !== tempUserMsg.id),
+        ...prev.filter((m) => m.id !== tempUserMsg.id && m.id !== result.userMessage?.id && m.id !== result.message.id),
         result.userMessage || tempUserMsg,
         result.message,
       ]);
@@ -242,15 +255,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   ];
 
   return (
-    <div className="flex-1 flex overflow-hidden w-full h-full bg-[#050505]">
+    <div className="flex-1 flex overflow-hidden w-full h-full bg-ink">
       {/* ========================================================================= */}
       {/* LEFT PANEL: Documents Library & Scope Selection (w-80) */}
       {/* ========================================================================= */}
-      <div className="w-64 border-r border-white/10 bg-[#0a0a0a] flex-col shrink-0 hidden 2xl:flex">
+      <div className="w-64 border-r border-white/10 bg-surface flex-col shrink-0 hidden min-[1800px]:flex">
         {/* Panel Header */}
         <div className="p-4 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">
-            <FileText className="w-4 h-4 text-[#F27D26]" />
+            <FileText className="w-4 h-4 text-accent" />
             <span>Documents ({documents.length})</span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -263,7 +276,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </button>
             <button
               onClick={onUploadClick}
-              className="px-3 py-1.5 rounded-full bg-[#F27D26] hover:bg-[#ff8e38] text-black text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm transition-all"
+              className="px-3 py-1.5 rounded-full bg-accent hover:bg-accent-strong text-black text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm transition-all"
             >
               <Upload className="w-3 h-3" />
               <span>Upload</span>
@@ -272,10 +285,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         </div>
 
         {/* Scope Controller */}
-        <div className="p-3 bg-[#0d0d0d] border-b border-white/10 space-y-2">
+        <div className="p-3 bg-surface border-b border-white/10 space-y-2">
           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-white/50">
             <span>Retrieval Scope</span>
-            <span className="text-[#F27D26] font-mono">
+            <span className="text-accent font-mono">
               {chatScopeMode === 'all' ? `All (${documents.length})` : 'Single Doc'}
             </span>
           </div>
@@ -285,8 +298,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               onClick={() => setChatScopeMode('all')}
               className={`py-1.5 px-2 rounded-lg font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 chatScopeMode === 'all'
-                  ? 'bg-[#F27D26] text-black shadow-sm font-black'
-                  : 'bg-[#181818] text-white/60 hover:text-white border border-white/10'
+                  ? 'bg-accent text-black shadow-sm font-black'
+                  : 'bg-raised-2 text-white/60 hover:text-white border border-white/10'
               }`}
               title="Simultaneously chat with all documents in this workspace"
             >
@@ -304,8 +317,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               }}
               className={`py-1.5 px-2 rounded-lg font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 chatScopeMode === 'single'
-                  ? 'bg-[#F27D26] text-black shadow-sm font-black'
-                  : 'bg-[#181818] text-white/60 hover:text-white border border-white/10'
+                  ? 'bg-accent text-black shadow-sm font-black'
+                  : 'bg-raised-2 text-white/60 hover:text-white border border-white/10'
               }`}
               title="Chat with only a particular document"
             >
@@ -328,7 +341,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <FileText className="w-8 h-8 text-white/20 mx-auto mb-2" />
               <div className="font-bold text-white uppercase tracking-wider">Workspace is clean</div>
               <p className="text-[11px] text-white/50 mt-1 font-body">
-                Upload a PDF, DOCX, TXT or Markdown file to start asking questions.
+                Upload a searchable PDF or TXT file to start asking questions.
               </p>
               <div className="flex flex-col gap-2 mt-4">
                 <button
@@ -349,21 +362,21 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   key={doc.id}
                   className={`p-3 rounded-xl border transition-all ${
                     isSingleTarget
-                      ? 'bg-[#18130d] border-[#F27D26] ring-1 ring-[#F27D26]/60 shadow-lg'
+                      ? 'bg-raised-2 border-accent ring-1 ring-accent/60 shadow-lg'
                       : isReaderActive
-                      ? 'bg-[#161616] border-white/30'
-                      : 'bg-[#101010] border-white/10 hover:border-white/25'
+                      ? 'bg-surface border-white/30'
+                      : 'bg-surface border-white/10 hover:border-white/25'
                   }`}
                 >
                   <div className="flex items-start gap-2.5">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 mb-1">
                         {isSingleTarget && (
-                          <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-[#F27D26] text-black">
+                          <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-accent text-black">
                             Chat Target
                           </span>
                         )}
-                        <span className="uppercase font-bold text-[9px] text-[#F27D26] font-mono">
+                        <span className="uppercase font-bold text-[9px] text-accent font-mono">
                           {doc.file_type}
                         </span>
                       </div>
@@ -374,7 +387,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           setReaderPage(1);
                           setSources(true);setRightPanelTab('reader');
                         }}
-                        className="text-xs font-bold text-white hover:text-[#F27D26] truncate cursor-pointer uppercase tracking-wide"
+                        className="text-xs font-bold text-white hover:text-accent truncate cursor-pointer uppercase tracking-wide"
                         title={doc.name}
                       >
                         {doc.name}
@@ -411,7 +424,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         title="Switch back to chatting with all documents"
                       >
                         <span>✓ Chatting here</span>
-                        <span className="text-[#F27D26]">(reset)</span>
+                        <span className="text-accent">(reset)</span>
                       </button>
                     ) : (
                       <button
@@ -421,7 +434,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           setSingleDocId(doc.id);
                           setReaderDocument(doc);
                         }}
-                        className="text-[9px] font-bold text-[#F27D26] hover:underline uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                        className="text-[9px] font-bold text-accent hover:underline uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                         title="Chat only with this document"
                       >
                         <span>🎯 Chat with doc</span>
@@ -431,7 +444,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     <div className="flex items-center gap-1 text-white/60 font-bold uppercase text-[9px] tracking-wider">
                       <button
                         onClick={() => onOpenSummarizeModal(doc)}
-                        className="hover:text-[#F27D26] px-1.5 py-0.5 rounded hover:bg-white/5"
+                        className="hover:text-accent px-1.5 py-0.5 rounded hover:bg-white/5"
                         title="Summarize"
                       >
                         Sum
@@ -445,7 +458,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       </button>
                       <button
                         onClick={() => onOpenQuizModal(doc)}
-                        className="hover:text-[#F27D26] px-1.5 py-0.5 rounded hover:bg-white/5"
+                        className="hover:text-accent px-1.5 py-0.5 rounded hover:bg-white/5"
                         title="Generate Quiz"
                       >
                         Quiz
@@ -463,10 +476,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       {/* ========================================================================= */}
       {/* CENTER PANEL: Grounded Intelligence Chat (flex-1) */}
       {/* ========================================================================= */}
-      <div className="flex-1 flex flex-col overflow-hidden bg-[#050505]">
+      <div className="flex-1 flex flex-col overflow-hidden bg-ink">
         {/* Chat Header Scope Bar */}
         <button className="text-accent py-2 text-sm" onClick={()=>setSources(!sources)}>{sources?'Hide sources':'Sources'}</button>
-        <div className="min-h-12 border-b border-white/10 bg-[#0a0a0a] px-3 flex flex-wrap items-center justify-between shrink-0">
+        <div className="min-h-12 border-b border-white/10 bg-surface px-3 flex flex-wrap items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <span className="text-xs font-bold uppercase tracking-wider text-white">
               {localConversationId ? 'Conversation' : 'New conversation'}
@@ -478,7 +491,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Retrieval Scope Mode Switcher */}
-            <div className="flex items-center bg-[#141414] p-0.5 rounded-full border border-white/15 text-[10px]">
+            <div className="flex items-center bg-surface p-0.5 rounded-full border border-white/15 text-[10px]">
               <button
                 onClick={() => setChatScopeMode('all')}
                 className={`px-3 py-1 rounded-full font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -488,7 +501,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 }`}
                 title="Search and chat across all documents in this workspace simultaneously"
               >
-                <Layers className="w-3 h-3 text-[#F27D26]" />
+                <Layers className="w-3 h-3 text-accent" />
                 <span>All Docs ({documents.length})</span>
               </button>
 
@@ -507,7 +520,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 }`}
                 title="Search and chat with only a particular document"
               >
-                <FileText className="w-3 h-3 text-[#F27D26]" />
+                <FileText className="w-3 h-3 text-accent" />
                 <span>Single Doc</span>
               </button>
               <button aria-pressed={chatScopeMode==='selected'} className="px-2 py-1 rounded-full aria-pressed:bg-accent aria-pressed:text-black" onClick={()=>setChatScopeMode('selected')}>Select ({selection.length})</button>
@@ -523,11 +536,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   const chosen = documents.find((d) => d.id === e.target.value);
                   if (chosen) setReaderDocument(chosen);
                 }}
-                className="bg-[#161616] text-white border border-white/20 text-[10px] rounded-lg px-2.5 py-1 uppercase tracking-wide font-medium focus:outline-none focus:border-[#F27D26] max-w-[170px] truncate cursor-pointer"
+                className="bg-surface text-white border border-white/20 text-[10px] rounded-lg px-2.5 py-1 uppercase tracking-wide font-medium focus:outline-none focus:border-accent max-w-[170px] truncate cursor-pointer"
                 title="Selected document to chat with"
               >
                 {documents.map((d) => (
-                  <option key={d.id} value={d.id} className="bg-[#111] text-white">
+                  <option key={d.id} value={d.id} className="bg-surface text-white">
                     {d.name}
                   </option>
                 ))}
@@ -539,7 +552,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               className={`text-[9px] font-bold uppercase tracking-wider px-3 py-1 rounded-full border flex items-center gap-1.5 transition-colors cursor-pointer ${
                 strictMode
                   ? 'bg-emerald-950/50 text-emerald-400 border-emerald-500/40'
-                  : 'bg-[#121212] text-white/50 border-white/15'
+                  : 'bg-surface text-white/50 border-white/15'
               }`}
             >
               <ShieldCheck className="w-3 h-3 text-emerald-400" />
@@ -551,15 +564,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         {/* Message Stream */}
         <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 space-y-6">
           {messages.length === 0 && !streamingText && (
-            <div className="h-full flex flex-col items-center justify-center text-center p-6 max-w-xl mx-auto">
-              <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-[#F27D26] mb-4 shadow-xl">
+            <div className="min-h-full flex flex-col items-center justify-center text-center p-6 max-w-xl mx-auto">
+              <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-accent mb-4 shadow-xl">
                 <Brain className="w-7 h-7" />
               </div>
               <h2 className="text-2xl font-display font-black text-white uppercase tracking-wide">
-                Grounded Document Intelligence
+                Ask a question. Go straight to the source.
               </h2>
               <p className="text-xs text-white/60 mt-2 leading-relaxed font-body">
-                Ask any question about your indexed documents. DocuMind extracts page-level citations, cross-checks numerical metrics deterministically, and validates claims.
+                See the page, the passage, and the version behind the answer.
               </p>
 
               {/* Quick Prompts */}
@@ -568,9 +581,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   <button
                     key={idx}
                     onClick={() => handleSendMessage(qp.prompt)}
-                    className="p-3.5 rounded-xl bg-[#0f0f0f] border border-white/10 hover:border-[#F27D26]/50 text-left transition-all group"
+                    className="p-3.5 rounded-xl bg-surface border border-white/10 hover:border-accent/50 text-left transition-all group"
                   >
-                    <div className="text-xs font-bold uppercase tracking-wider text-white group-hover:text-[#F27D26]">{qp.label}</div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-white group-hover:text-accent">{qp.label}</div>
                     <div className="text-[11px] text-white/50 mt-1 line-clamp-1 font-body">
                       {qp.prompt}
                     </div>
@@ -587,7 +600,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               <div
                 key={msg.id}
                 className={`flex gap-3.5 max-w-3xl ${
-                  isUser ? 'ml-auto flex-row-reverse' : 'mr-auto'
+                  isUser ? 'research-question' : 'research-answer'
                 }`}
               >
                 {/* Avatar */}
@@ -595,7 +608,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-xs font-bold uppercase ${
                     isUser
                       ? 'bg-white text-black font-display font-black'
-                      : 'bg-[#F27D26] text-black font-display font-black'
+                      : 'bg-accent text-black font-display font-black'
                   }`}
                 >
                   {isUser ? 'U' : <Sparkles className="w-4 h-4 text-black" />}
@@ -604,16 +617,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 {/* Bubble Container */}
                 <div className="flex-1 space-y-2 min-w-0">
                   <div
-                    className={`p-5 rounded-2xl text-xs leading-relaxed ${
+                    className={`p-5 rounded-2xl text-base leading-relaxed ${
                       isUser
-                        ? 'bg-[#181818] border border-white/20 text-white shadow-lg'
-                        : 'bg-[#0e0e0e] border border-white/10 text-white/90 shadow-2xl'
+                        ? 'bg-raised-2 border border-white/20 text-white shadow-lg'
+                        : 'bg-surface border border-white/10 text-white/90 shadow-2xl'
                     }`}
                   >
                     {/* Assistant Header Badge */}
                     {!isUser && (
                       <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-white/10 text-[10px]">
-                        <span className="font-bold text-[#F27D26] flex items-center gap-1.5 uppercase tracking-wider">
+                        <span className="font-bold text-accent flex items-center gap-1.5 uppercase tracking-wider">
                           <FileCheck className="w-3.5 h-3.5" />
                           <span>Grounded Answer</span>
                         </span>
@@ -647,14 +660,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
                     {/* Deterministic Arithmetic Breakout */}
                     {msg.calculations && msg.calculations.length > 0 && (
-                      <div className="mt-3.5 p-3 rounded-xl bg-[#14100c] border border-[#F27D26]/40 text-xs">
-                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F27D26] mb-1.5">
+                      <div className="mt-3.5 p-3 rounded-xl bg-raised-2 border border-accent/40 text-xs">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-accent mb-1.5">
                           <Calculator className="w-3.5 h-3.5" />
                           <span>Arithmetic recomputed</span>
                         </div>
                         {msg.calculations.map((calc, i) => (
                           <div key={i} className="text-[11px] font-mono text-white/90">
-                            {calc.expression} = <span className="text-[#F27D26] font-bold">{calc.calculatedResult}</span>
+                            {calc.expression} = <span className="text-accent font-bold">{calc.calculatedResult}</span>
                             {calc.isConsistent === false && (
                               <span className="ml-2 text-rose-400">(answer stated {calc.statedResult})</span>
                             )}
@@ -697,9 +710,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             onClick={() =>
                               handleCitationClick(cite.document_id, cite.page_number, cite)
                             }
-                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 hover:bg-[#F27D26]/20 border border-white/15 hover:border-[#F27D26]/40 text-[10px] text-white hover:text-[#F27D26] transition-all"
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 hover:bg-accent/20 border border-white/15 hover:border-accent/40 text-[10px] text-white hover:text-accent transition-all"
                           >
-                            <FileText className="w-3 h-3 text-[#F27D26]" />
+                            <FileText className="w-3 h-3 text-accent" />
                             <span className="font-semibold uppercase tracking-wide truncate max-w-[130px]">
                               {cite.source_tag} · {cite.document_name}
                             </span>
@@ -718,9 +731,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           setInspectorMessage(msg);
                           setSources(true);setRightPanelTab('inspector');
                         }}
-                        className="hover:text-[#F27D26] flex items-center gap-1.5 font-bold uppercase tracking-wider transition-colors"
+                        className="hover:text-accent flex items-center gap-1.5 font-bold uppercase tracking-wider transition-colors"
                       >
-                        <ShieldCheck className="w-3 h-3 text-[#F27D26]" />
+                        <ShieldCheck className="w-3 h-3 text-accent" />
                         <span>Inspect Evidence & Claims</span>
                       </button>
                     </div>
@@ -733,12 +746,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           {/* Streaming Assistant Response */}
           {isLoading && (
             <div className="flex gap-3.5 max-w-3xl mr-auto">
-              <div className="w-8 h-8 rounded-lg bg-[#F27D26] text-black flex items-center justify-center shrink-0 font-bold">
+              <div className="w-8 h-8 rounded-lg bg-accent text-black flex items-center justify-center shrink-0 font-bold">
                 <Sparkles className="w-4 h-4 animate-spin text-black" />
               </div>
-              <div className="p-5 rounded-2xl bg-[#0e0e0e] border border-white/10 text-xs text-white/90 flex-1 space-y-2 shadow-2xl">
+              <div className="p-5 rounded-2xl bg-surface border border-white/10 text-xs text-white/90 flex-1 space-y-2 shadow-2xl">
                 {streamingStatus && (
-                  <div className="flex items-center gap-2 text-[#F27D26] text-[11px] font-mono animate-pulse uppercase tracking-wider font-bold">
+                  <div className="flex items-center gap-2 text-accent text-[11px] font-mono animate-pulse uppercase tracking-wider font-bold">
                     <RefreshCw className="w-3 h-3 animate-spin" />
                     <span>{streamingStatus}</span>
                   </div>
@@ -758,12 +771,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         </div>
 
         {/* Chat Input Box */}
-        <div className="p-4 md:p-6 border-t border-white/10 bg-[#0a0a0a]">
+        <div className="p-4 md:p-6 border-t border-white/10 bg-surface">
           {/* Active Retrieval Scope Indicator */}
           {chatScopeMode === 'all' ? (
             <div className="flex items-center justify-between px-3.5 py-1.5 mb-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs">
               <div className="flex items-center gap-2 text-white/80 min-w-0">
-                <Layers className="w-3.5 h-3.5 text-[#F27D26] shrink-0" />
+                <Layers className="w-3.5 h-3.5 text-accent shrink-0" />
                 <span className="text-[11px] font-medium text-white/90 truncate">
                   Searching <strong className="text-white">all {documents.length} documents</strong> in this workspace simultaneously.
                 </span>
@@ -775,18 +788,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     setChatScopeMode('single');
                     if (!singleDocId && documents.length > 0) setSingleDocId(documents[0].id);
                   }}
-                  className="text-[10px] text-[#F27D26] hover:underline uppercase font-bold tracking-wider shrink-0 ml-2 cursor-pointer"
+                  className="text-[10px] text-accent hover:underline uppercase font-bold tracking-wider shrink-0 ml-2 cursor-pointer"
                 >
                   Chat with 1 doc only →
                 </button>
               )}
             </div>
           ) : (
-            <div className="flex items-center justify-between px-3.5 py-1.5 mb-2.5 rounded-xl bg-[#F27D26]/10 border border-[#F27D26]/40 text-xs">
+            <div className="flex items-center justify-between px-3.5 py-1.5 mb-2.5 rounded-xl bg-accent/10 border border-accent/40 text-xs">
               <div className="flex items-center gap-2 text-white min-w-0">
-                <FileText className="w-3.5 h-3.5 text-[#F27D26] shrink-0" />
+                <FileText className="w-3.5 h-3.5 text-accent shrink-0" />
                 <span className="text-[11px] text-white/60 shrink-0">Constrained to:</span>
-                <span className="text-[11px] font-bold text-[#F27D26] truncate">
+                <span className="text-[11px] font-bold text-accent truncate">
                   {documents.find((d) => d.id === singleDocId)?.name || 'Selected Document'}
                 </span>
               </div>
@@ -806,21 +819,21 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               e.preventDefault();
               handleSendMessage();
             }}
-            className="relative flex items-center rounded-2xl bg-[#121212] border border-white/15 focus-within:border-[#F27D26] shadow-2xl transition-colors"
+            className="relative flex items-center rounded-2xl bg-surface border border-white/15 focus-within:border-accent shadow-2xl transition-colors"
           >
             <input
               type="text"
-              placeholder="Ask a grounded question about your documents..."
+              placeholder="What would you like to check next?"
               value={inputQuery}
               onChange={(e) => setInputQuery(e.target.value)}
               disabled={isLoading}
-              className="w-full px-5 py-3.5 bg-transparent text-xs text-white placeholder-white/40 focus:outline-none font-body"
+              className="w-full px-5 py-3.5 bg-transparent text-base text-white placeholder-white/40 focus:outline-none font-body"
             />
 
             <button
               type="submit"
               disabled={!inputQuery.trim() || isLoading}
-              className="m-2 p-2.5 rounded-xl bg-[#F27D26] hover:bg-[#ff8e38] text-black disabled:opacity-30 disabled:hover:bg-[#F27D26] transition-all shadow-md"
+              className="m-2 p-2.5 rounded-xl bg-accent hover:bg-accent-strong text-black disabled:opacity-30 disabled:hover:bg-accent transition-all shadow-md"
               title="Send grounded question"
             >
               <Send className="w-4 h-4" />
@@ -831,7 +844,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             <span>
               Answers are checked against the cited passages but can still be wrong. Open a source to confirm.
             </span>
-            <span className="text-[#F27D26]">hybrid search</span>
+            <span className="text-accent">hybrid search</span>
           </div>
         </div>
       </div>
@@ -839,10 +852,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       {/* ========================================================================= */}
       {/* RIGHT PANEL: Evidence Inspector & Document Reader (w-96) */}
       {/* ========================================================================= */}
-      <div className={`border-l border-white/10 bg-[#0a0a0a] flex-col shrink-0 ${sources?'flex fixed inset-0 z-50 xl:static xl:w-96':'hidden'}`}>
-        <button className="p-2 text-sm" onClick={()=>setSources(false)}>Close sources</button>
+      <div className={`border-l border-white/10 bg-surface flex-col shrink-0 ${sources?'flex fixed inset-0 z-50 xl:static xl:w-[37vw] xl:max-w-[570px]':'hidden'}`}>
+        <button className="order-last text-accent p-3 text-sm" onClick={()=>setSources(false)}>← Return to answer</button>
         {/* Right Panel Tab Switcher */}
-        <div className="h-12 border-b border-white/10 bg-[#080808] flex items-center px-4 gap-2">
+        <div className="h-12 border-b border-white/10 bg-surface flex items-center px-4 gap-2">
           <button
             onClick={() => setRightPanelTab('inspector')}
             className={`flex-1 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
@@ -864,12 +877,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>Reader</span>
+            <span>{readerDocument?.file_type==='pdf'?'PDF Reader':'Reader'}</span>
           </button>
         </div>
 
+        {rightPanelTab==='reader' && documents.length>0&&<select className="bg-surface border-b border-white/10 text-sm p-3" aria-label="Select source document" value={readerDocument?.id||''}
+          onChange={e=>{setReaderDocument(documents.find(d=>d.id===e.target.value)||null);setReaderPage(1);setReference(undefined)}}>
+          {documents.map(d=><option key={d.id} value={d.id}>{d.name} · v{d.revision||1}</option>)}
+        </select>}
         {/* Tab Content */}
-        <div className="flex-1 overflow-hidden bg-[#0a0a0a]">
+        <div className="flex-1 overflow-hidden bg-surface">
           {rightPanelTab === 'inspector' ? (
             <EvidenceInspector
               selectedMessage={inspectorMessage}

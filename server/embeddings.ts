@@ -1,3 +1,4 @@
+import { budget, IndexingPause } from './embedding-limit.js';
 import { getGeminiClient, GEMINI_MODELS } from './gemini.js';
 import { config } from './config.js';
 
@@ -60,7 +61,10 @@ export async function embedDocuments(texts: string[]): Promise<number[][]> {
   const out: number[][] = [];
   const size = 16;
   for (let i = 0; i < texts.length; i += size) {
-    out.push(...(await embedBatch(texts.slice(i, i + size), 'RETRIEVAL_DOCUMENT')));
+    const batch = texts.slice(i, i + size);
+    const wait = budget.reserve(batch.length);
+    if (wait) throw new IndexingPause(wait);
+    out.push(...(await embedBatch(batch, 'RETRIEVAL_DOCUMENT')));
   }
   return out;
 }

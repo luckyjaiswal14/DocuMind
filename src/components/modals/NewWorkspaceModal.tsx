@@ -40,11 +40,11 @@ export const NewWorkspaceModal: React.FC<NewWorkspaceModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[#0e0e0e] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-md rounded-2xl bg-surface border border-white/15 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-[#080808]">
+        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-surface">
           <div className="flex items-center gap-2">
-            <FolderPlus className="w-4 h-4 text-[#F27D26]" />
+            <FolderPlus className="w-4 h-4 text-accent" />
             <h3 className="font-bold text-xs uppercase tracking-wider text-white">Create New Workspace</h3>
           </div>
           <button
@@ -67,7 +67,7 @@ export const NewWorkspaceModal: React.FC<NewWorkspaceModalProps> = ({
               placeholder="e.g. Q4 Financial Audit, AI Whitepapers"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl bg-[#141414] border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#F27D26] font-body"
+              className="w-full px-4 py-2.5 rounded-xl bg-surface border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-accent font-body"
             />
           </div>
 
@@ -80,7 +80,7 @@ export const NewWorkspaceModal: React.FC<NewWorkspaceModalProps> = ({
               placeholder="Brief description of the research scope or project goal..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl bg-[#141414] border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#F27D26] resize-none font-body"
+              className="w-full px-4 py-2.5 rounded-xl bg-surface border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-accent resize-none font-body"
             />
           </div>
 
@@ -95,7 +95,7 @@ export const NewWorkspaceModal: React.FC<NewWorkspaceModalProps> = ({
             <button
               type="submit"
               disabled={!name.trim() || isSubmitting}
-              className="px-5 py-2 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#F27D26] hover:bg-[#ff8e38] text-black disabled:opacity-30 transition-all shadow-md"
+              className="px-5 py-2 rounded-full text-[10px] font-bold uppercase tracking-wider bg-accent hover:bg-accent-strong text-black disabled:opacity-30 transition-all shadow-md"
             >
               {isSubmitting ? 'Creating...' : 'Create Workspace'}
             </button>

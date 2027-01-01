@@ -75,8 +75,8 @@ Respond in strict JSON format:
   "actionItems": ["Actionable recommendation or requirement 1", "Actionable recommendation or requirement 2"],
   "structure": [
     {
-      "heading": "Section/Topic title",
-      "pageNumber": 1,
+      "heading": "Topic of the supporting passage",
+      "sourceKey": "P7",
       "summary": "Brief summary of this section"
     }
   ],
@@ -125,11 +125,10 @@ Respond in strict JSON format:
 {
   "entities": [
     {
-      "name": "Entity or Term name",
+      "name": "Exact literal name or value copied from one passage",
       "category": "Person" | "Organization" | "Financial" | "Date" | "Requirement" | "Term" | "Metric",
-      "context": "Brief context from the document",
-      "pageNumber": 1,
-      "documentName": "Document name"
+      "context": "Brief explanation of what this passage says about the entity",
+      "sourceKey": "P1"
     }
   ]
 }
@@ -143,7 +142,7 @@ Rules:
 - Every question must be directly answerable from the document.
 - Provide 4 options per question.
 - Index correctAnswerIndex from 0 to 3.
-- Include a clear explanation citing the exact document name, page number, and source quote.
+- Explain the correct choice in your own words. Supply a single sourceKey whose passage explicitly supports it. Do not add citations in the explanation.
 
 Respond in strict JSON format:
 {
@@ -154,11 +153,7 @@ Respond in strict JSON format:
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctAnswerIndex": 0,
       "explanation": "Why this is correct",
-      "sourceCitation": {
-        "documentName": "Doc name",
-        "pageNumber": 1,
-        "excerpt": "Direct quote from document"
-      }
+      "sourceKey": "P7"
     }
   ]
 }
@@ -171,16 +166,16 @@ Analyze the provided document text to extract deep strategic insights, key topic
 Respond in strict JSON format:
 {
   "keyTopics": ["Topic 1", "Topic 2", "Topic 3", "Topic 4"],
-  "majorFindings": ["Finding 1 with context", "Finding 2 with context"],
+  "majorFindings": [{"finding":"Finding with context","sourceKey":"P7"}],
   "importantEntities": [
-    { "name": "Entity Name", "type": "Organization|Individual|Framework|Concept", "mentionCount": 3, "pages": [1, 2] }
+    { "name": "Exact entity name", "type": "Organization|Individual|Framework|Concept" }
   ],
   "importantDates": [
-    { "date": "Date string", "context": "Milestone description", "documentName": "Doc name", "pageNumber": 1 }
+    { "date": "Date string", "context": "Milestone description", "sourceKey": "P7" }
   ],
   "conclusions": ["Strategic conclusion 1", "Strategic conclusion 2"],
   "notableMetrics": [
-    { "label": "Metric label", "value": "Value string", "context": "Context", "documentName": "Doc name", "pageNumber": 1 }
+    { "label": "Metric label", "value": "Verbatim numeric value with units", "context": "Context", "sourceKey": "P7" }
   ]
 }
 `.trim();

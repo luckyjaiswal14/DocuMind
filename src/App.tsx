@@ -23,11 +23,11 @@ import { api } from './services/api';
 import type { Conversation, DocumentItem, Workspace } from './types';
 
 const TAB_LABEL: Record<ActiveTab, string> = {
-  controls:'Evidence & review',
-  dashboard: 'Dashboard',
-  documents: 'All documents',
+  controls:'Evidence & review', review:'Review', runs:'Runs',
+  dashboard: 'Overview',
+  documents: 'Documents',
   recent: 'Recent documents',
-  chat: 'AI chat',
+  chat: 'Research',
   insights: 'Insights',
   search: 'Search',
 };
@@ -37,7 +37,7 @@ const WS_KEY = 'documind.currentWorkspace'; // UI preference only; data always c
 const isBusy = (d: DocumentItem) => d.processing_status !== 'ready' && d.processing_status !== 'failed';
 
 export default function App() {
-  const { user, loading, signOut } = useAuth();
+  const { user, loading, signOut, recovery, finishRecovery } = useAuth();
 
   if (!isSupabaseConfigured) return <ConfigMissingScreen />;
   if (loading) {
@@ -48,6 +48,7 @@ export default function App() {
     );
   }
   if (!user) return <AuthScreen />;
+  if(recovery)return <AuthScreen recovery onReset={finishRecovery}/>;
   return <Shell key={user.id} onSignOut={signOut} />;
 }
 
@@ -368,35 +369,19 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
         />
 
         <main className="flex-1 min-h-0 flex overflow-hidden">
-          {tab==='controls' && currentWorkspace && <Controls key={currentWorkspace.id} workspace={currentWorkspace} userId={user!.id} refresh={()=>{loadDocuments(currentWorkspace.id);loadConversations(currentWorkspace.id);setActiveConversationId(null);setReaderDoc(null);bump()}}/>}
-          {tab === 'dashboard' && (
-            <DashboardHome
-              user={user}
-              refreshKey={refreshKey}
-              onUpload={() => currentWorkspace?.user_id===user?.id ? setUploadOpen(true) : flash('Only the workspace admin can upload files.')}
-              onCreateWorkspace={() => setNewWsOpen(true)}
-              onAskAI={newConversation}
-              onOpenDocument={(d) => {
-                const ws = workspaces.find((w) => w.id === d.workspace_id);
-                if (ws && ws.id !== currentWorkspace?.id) selectWorkspace(ws);
-                openDoc(d);
-              }}
-              onOpenConversation={(c) => {
-                const ws = workspaces.find((w) => w.id === c.workspace_id);
-                if (ws && ws.id !== currentWorkspace?.id) setCurrentWorkspace(ws);
-                selectConversation(c.id);
-              }}
-              onSummarize={() => setTab('insights')}
-              onCompare={() => (readyDocs.length >= 2 ? setCompareOpen(true) : flash('Comparing needs two processed documents in this workspace.'))}
-              onInsights={() => setTab('insights')}
-              onExtract={() => setTab('insights')}
-            />
-          )}
+          {['controls','review','runs'].includes(tab) && currentWorkspace && <Controls initialTab={tab==='controls'?'Versions':tab==='runs'?'Runs':'Reviews'} key={currentWorkspace.id+tab} workspace={currentWorkspace} userId={user!.id} refresh={()=>{loadDocuments(currentWorkspace.id);loadConversations(currentWorkspace.id);setActiveConversationId(null);setReaderDoc(null);bump()}}/>}
+          {tab === 'dashboard' && (currentWorkspace?
+            <DashboardHome key={currentWorkspace.id} workspace={currentWorkspace} documents={documents}
+              threads={conversations} navigate={setTab}
+              onUpload={currentWorkspace.user_id===user?.id?()=>setUploadOpen(true):undefined}
+              onCreateWorkspace={()=>setNewWsOpen(true)} onAskAI={newConversation}
+              onOpenConversation={selectConversation}/>
+              :<button className="outline m-auto" onClick={()=>setNewWsOpen(true)}>+ New workspace</button>)}
 
           {(tab === 'documents' || tab === 'recent') && (
-            <DocumentLibraryView canManage={currentWorkspace?.user_id===user?.id}
-              title={tab === 'documents' ? 'All documents' : 'Recent documents'}
-              description={tab === 'documents' ? `Everything in ${currentWorkspace?.name ?? 'this workspace'}.` : 'Your most recently active documents in this workspace.'}
+            <DocumentLibraryView onVersions={()=>setTab("controls")} canManage={currentWorkspace?.user_id===user?.id}
+              title={tab === 'documents' ? 'Documents' : 'Recent documents'}
+              description={tab === 'documents' ? 'One library. Every release. Browse current and past versions.' : 'Your most recently active documents in this workspace.'}
               recent={tab === 'recent'}
               documents={documents}
               onUpload={() => currentWorkspace?.user_id===user?.id ? setUploadOpen(true) : flash('Only the workspace admin can upload files.')}
@@ -460,7 +445,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
         </div>
       )}
 
-      <DocumentUploadModal
+      <DocumentUploadModal key={currentWorkspace?.id}
         isOpen={uploadOpen}
         onClose={() => setUploadOpen(false)}
         workspaceId={currentWorkspace?.id ?? null}

@@ -75,6 +75,7 @@ export interface DocumentItem {
   word_count: number;
   chunk_count?: number;
   processing_status: ProcessingStatus;
+  retry_at?: string | null;
   processing_error?: string | null;
   created_at: string;
   updated_at: string;
@@ -174,17 +175,18 @@ export interface Conversation {
 export interface DocumentInsight {
   keyTopics: string[];
   majorFindings: string[];
+  findingSources?: QuizQuestion['sourceCitation'][];
   importantEntities: Array<{ name: string; type: string; mentionCount: number; pages: number[] }>;
-  importantDates: Array<{ date: string; context: string; documentName: string; pageNumber: number }>;
+  importantDates: Array<{ excerpt?: string; date: string; context: string; documentName: string; pageNumber: number }>;
   conclusions: string[];
-  notableMetrics: Array<{ label: string; value: string; context: string; documentName: string; pageNumber: number }>;
+  notableMetrics: Array<{ excerpt?: string; label: string; value: string; context: string; documentName: string; pageNumber: number }>;
 }
 
 export interface DocumentSummary {
   executiveSummary: string;
   keyTakeaways: string[];
   actionItems: string[];
-  structure: Array<{ heading: string; pageNumber: number; summary: string }>;
+  structure: Array<{ excerpt?: string; heading: string; pageNumber: number; summary: string }>;
   targetAudience?: string;
 }
 
@@ -212,6 +214,7 @@ export interface QuizQuestion {
 
 export interface EntityExtractionResult {
   entities: Array<{
+    excerpt?: string;
     name: string;
     category: 'Person' | 'Organization' | 'Financial' | 'Date' | 'Requirement' | 'Term' | 'Metric';
     context: string;

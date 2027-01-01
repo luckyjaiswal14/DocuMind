@@ -35,10 +35,10 @@ const assert = require("node:assert/strict");
       const click = (name) =>
         p.getByRole("button", { name, exact: true }).click();
       await p.goto(process.env.BASE_URL || "http://localhost:3197");
-      await p.getByText("Try the sample workspace").waitFor();
+      await p.getByText("Explore with synthetic demo data").waitFor();
       await shot("entry");
       await pause();
-      await p.getByText("Try the sample workspace").click();
+      await p.getByText("Explore with synthetic demo data").click();
       await p.getByLabel("Appearance").selectOption("Dark");
       await click("Effective date · v2");
       await p.locator("mark:focus").waitFor();

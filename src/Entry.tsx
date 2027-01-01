@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
-  Layers,
   FileText,
   CircleCheck,
   PanelRight,
@@ -41,9 +40,10 @@ type Decision = { date: string; verdict: string; reason: string; time: string };
 export default function Entry() {
   const [route, go] = useState(location.hash);
   const [theme, setTheme] = useState(
-    localStorage.getItem("appearance") || "System",
+    localStorage.getItem("appearance") || "Light",
   );
   useEffect(() => {
+    document.documentElement.dataset.accent=localStorage.getItem("accent") || "Lilac";
     const media = matchMedia("(prefers-color-scheme: dark)");
     const sync = () =>
       (document.documentElement.dataset.mode =
@@ -56,63 +56,29 @@ export default function Entry() {
   useEffect(() => {
     const change = () => go(location.hash);
     window.addEventListener("hashchange", change);
-    return () => window.removeEventListener("hashchange", change);
+    window.addEventListener("appearance", changeTheme);
+    function changeTheme(){setTheme(localStorage.getItem("appearance") || "Light")}
+    return () => {window.removeEventListener("hashchange", change);window.removeEventListener("appearance",changeTheme)};
   }, []);
   const sample = route === "#sample";
-  const auth = route === "#signin";
+  if (!sample) return <div className="private"><AuthProvider><App /></AuthProvider></div>;
   return (
     <div className="entry">
       <header>
-        <a href="#" className="brand">
-          <Layers />
-          DocuMind
-        </a>
-        <select
-          aria-label="Appearance"
-          value={theme}
-          onChange={(e) => setTheme(e.target.value)}
-        >
-          {["System", "Light", "Dark"].map((t) => (
-            <option key={t}>{t}</option>
-          ))}
+        <a href="/" className="brand flex items-center gap-3"><img width="32" src="/favicon.svg" alt=""/>DocuMind</a>
+        <select aria-label="Appearance" value={theme} onChange={e=>setTheme(e.target.value)}>
+          {["System","Light","Dark"].map(t=><option key={t}>{t}</option>)}
         </select>
-        <a href={auth ? "#sample" : "#signin"}>{auth ? "Sample" : "Sign in"}</a>
+        <a href="#signin">Sign in</a>
       </header>
-      {auth ? (
-        <div className="private">
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </div>
-      ) : (
-        <main>
-          {!sample && (
-            <section className="hero">
-              <small>CONTROLLED DOCUMENTS</small>
-              <h1>Which rule applies today?</h1>
-              <p>
-                Compare versions, check the exact wording and record your
-                decision.
-              </p>
-              <a
-                className="primary"
-                href="#sample"
-                onClick={() => performance.mark("sample-start")}
-              >
-                Try the sample workspace <ArrowRight />
-              </a>
-            </section>
-          )}
-          <Desk key={String(sample)} sample={sample} />
-          <footer>
-            Synthetic SOP · No uploads or model calls. Sample decisions stay in
-            this browser.
-          </footer>
-        </main>
-      )}
+      <main>
+        <Desk sample />
+        <footer>Synthetic SOP · No uploads or model calls. Sample decisions stay in this browser.</footer>
+      </main>
     </div>
   );
 }
+
 function Desk({ sample }: { sample: boolean }) {
   const [tab, set] = useState(0),
     [date, choose] = useState("2026-05-12"),

@@ -39,6 +39,8 @@ function toDocument(row: any): DocumentItem {
     chunks_embedded: Number(row.chunks_embedded) || 0,
     processing_status: row.processing_status as ProcessingStatus,
     processing_error: row.processing_error ?? null,
+    retry_at: row.processing_status === 'embedding' && row.processing_error?.startsWith('Indexing paused')
+      ? row.lock_until : undefined,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -192,8 +194,8 @@ export class Repo {
     return (data?.length ?? 0) > 0;
   }
 
-  async releaseProcessing(id: string): Promise<void> {
-    await this.db.from('documents').update({ lock_until: null }).eq('id', id);
+  async releaseProcessing(id: string, retryAt?: string): Promise<void> {
+    await this.db.from('documents').update({ lock_until: retryAt ?? null }).eq('id', id);
   }
 
   async downloadForProcessing(path: string) {

@@ -45,6 +45,10 @@ if (url && anon) {
     if (r.ok) {
       const s = await r.json();
       ok('Supabase reachable, anon key accepted');
+      for (const [id,name] of Object.entries({email:'Email',google:'Google',apple:'Apple',azure:'Microsoft'})) {
+        if (s.external?.[id]) ok(name + ' authentication enabled');
+        else out.push('  ! ' + name + ' authentication disabled. See docs/AUTH.md.');
+      }
       if (s.disable_signup) out.push('  ! Sign-ups are disabled in Supabase Auth; create users in the dashboard.');
       if (s.mailer_autoconfirm === false) out.push('  ! Email confirmation is ON: new users must click the emailed link before signing in.');
     } else fail(`Supabase answered ${r.status}. Check the URL and anon key belong to the same project.`);
@@ -81,5 +85,5 @@ if (gem) {
 }
 
 console.log(out.join('\n'));
-console.log(failed ? '\nFix the ✗ items above, then run `npm run doctor` again.\n' : '\nAll checks passed. Start with `npm run dev`, then use Settings → Connection test inside the app.\n');
+console.log(failed ? '\nFix the ✗ items above, then run `npm run doctor` again.\n' : '\nCore services passed. Review any disabled authentication providers above. Start with `npm run dev`, then use Settings → Connection test inside the app.\n');
 process.exit(failed ? 1 : 0);

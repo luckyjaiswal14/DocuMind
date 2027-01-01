@@ -1,3 +1,4 @@
+import { budget, IndexingPause, quotaDelay } from './embedding-limit.js';
 import {createHash} from 'node:crypto';
 import { chunkDocument } from './chunking.js';
 import { config } from './config.js';
@@ -10,6 +11,7 @@ export interface ProcessResult {
   document: DocumentItem;
   /** true when the client should call process again to continue (time budget exhausted). */
   more: boolean;
+  retryAfterMs?: number;
 }
 
 /**
@@ -26,12 +28,16 @@ export async function processDocument(repo: Repo, documentId: string): Promise<P
   let doc = await repo.requireDocument(documentId);
   if (doc.processing_status === 'ready') return { document: doc, more: false };
 
+  const remainingPause = Date.parse(doc.retry_at || '') - Date.now();
+  if (remainingPause > 0) return { document: doc, more: true, retryAfterMs: remainingPause };
   const claimed = await repo.claimProcessing(documentId);
   if (!claimed) {
     // Another invocation is already working on it; the caller should simply poll again.
     return { document: doc, more: true };
   }
 
+  let retryAt: string | undefined;
+  let attempts = Number(doc.processing_error?.match(/attempt (\d+)/)?.[1] || 0);
   const started = Date.now();
   const timeLeft = () => config.processBudgetMs - (Date.now() - started);
 
@@ -82,7 +88,20 @@ export async function processDocument(repo: Repo, documentId: string): Promise<P
     while (timeLeft() > 6_000) {
       const pending = await repo.getUnembeddedChunks(documentId, 16);
       if (pending.length === 0) break;
-      const vectors = await embedDocuments(pending.map((p) => p.content));
+      let vectors: number[][];
+      try {
+        vectors = await embedDocuments(pending.map((p) => p.content));
+        attempts = 0;
+      } catch (error) {
+        if (error instanceof IndexingPause) throw error;
+        const wait = quotaDelay(error);
+        if (wait === null) throw error;
+        if (!wait || ++attempts > 5) {
+          throw new Error('Gemini indexing quota exceeded. Progress is saved. Check your Gemini quota and retry when it resets.');
+        }
+        budget.pause(wait);
+        throw new IndexingPause(wait);
+      }
       await repo.setEmbeddings(pending.map((p, i) => ({ id: p.id, embedding: vectors[i] })));
       await repo.updateDocument(documentId, { chunks_embedded: await repo.countEmbedded(documentId) });
     }
@@ -98,10 +117,18 @@ export async function processDocument(repo: Repo, documentId: string): Promise<P
     }
     return { document: await repo.requireDocument(documentId), more: true };
   } catch (err: any) {
+    if (err instanceof IndexingPause) {
+      retryAt = new Date(Date.now() + err.waitMs).toISOString();
+      const note = 'Indexing paused for Gemini’s rate limit. Resuming automatically' +
+        (attempts ? ' (attempt ' + attempts + ')' : '') + '.';
+      await repo.setStatus(documentId, 'embedding', note);
+      const document = { ...await repo.requireDocument(documentId), retry_at: retryAt };
+      return { document, more: true, retryAfterMs: err.waitMs };
+    }
     const message = String(err?.message || err).slice(0, 500);
     await repo.setStatus(documentId, 'failed', message);
     return { document: await repo.requireDocument(documentId), more: false };
   } finally {
-    await repo.releaseProcessing(documentId);
+    await repo.releaseProcessing(documentId, retryAt);
   }
 }

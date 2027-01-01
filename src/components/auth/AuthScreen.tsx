@@ -1,137 +1,247 @@
 import React, { useState } from 'react';
-import { motion } from 'motion/react';
-import { FileSearch, Loader2, ShieldCheck, Quote } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
+import { supabase } from '../../lib/supabase';
 
-export const AuthScreen: React.FC = () => {
+const providers = {
+  google: [
+    'Google',
+    <>
+      <path fill="#4285F4" d="M23 12H12V16H18Q17 19 15 19L19 22Q24 19 23 12Z" />
+      <path fill="#34A853" d="M19 22Q7 28 2 17L6 14Q9 21 15 19Z" />
+      <path fill="#FBBC05" d="M2 17Q0 12 2 7L6 10V14Z" />
+      <path fill="#EA4335" d="M2 7Q9 -4 20 4L17 7Q10 3 6 10Z" />
+    </>,
+  ],
+  apple: [
+    'Apple',
+    <path
+      fill="currentColor"
+      d="M17 0Q17 5 12 6Q12 1 17 0M12 7C2 2 -1 15 7 23C9 25 11 21 14 23Q19 26 22 17Q15 13 21 8Q18 4 12 7Z"
+    />,
+  ],
+  azure: [
+    'Microsoft',
+    <>
+      <path fill="#F25022" d="M1 1H11V11H1Z" />
+      <path fill="#7FBA00" d="M13 1H23V11H13Z" />
+      <path fill="#00A4EF" d="M1 13H11V23H1Z" />
+      <path fill="#FFB900" d="M13 13H23V23H13Z" />
+    </>,
+  ],
+} as const;
+type Provider = keyof typeof providers;
+
+export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; onReset?: () => void }) {
   const { signIn, signUp } = useAuth();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot' | 'reset'>(recovery ? 'reset' : 'signin');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const [message, notify] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const failed = [location.search, location.hash].some((part) =>
+      new URLSearchParams(part.slice(1)).has('error'),
+    );
+    return failed ? 'Sign-in was cancelled or the link expired. Try again.' : '';
+  });
+  const [email, setEmail] = useState('');
+  const signup = mode === 'signup',
+    forgot = mode === 'forgot',
+    reset = mode === 'reset';
+  async function perform(action: () => Promise<void>) {
+    if (busy) return;
     setBusy(true);
-    setError(null);
-    setNotice(null);
+    notify('');
     try {
-      if (mode === 'signin') {
-        await signIn(email.trim(), password);
-      } else {
-        const hasSession = await signUp(email.trim(), password, name.trim() || undefined);
-        if (!hasSession) setNotice('Check your inbox to confirm your email, then sign in.');
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Something went wrong. Please try again.');
+      await action();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Please try again.');
     } finally {
       setBusy(false);
     }
-  };
-
-  const input =
-    'w-full rounded-lg bg-raised-2 border border-white/10 px-3.5 py-2.5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-accent transition-colors';
-
+  }
+  async function oauth(provider: Provider) {
+    const response = await fetch(import.meta.env.VITE_SUPABASE_URL.replace(/\/$/, '') + '/auth/v1/settings', {
+      headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY },
+    });
+    if (!response.ok) throw Error('Could not reach the sign-in service. Please try again.');
+    if (!(await response.json()).external?.[provider])
+      throw Error(providers[provider][0] + ' sign-in is not enabled yet. Continue with email.');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: location.origin + '/', scopes: provider === 'azure' ? 'email' : undefined },
+    });
+    if (error) throw error;
+  }
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const password = String(new FormData(e.currentTarget).get('password') || '');
+    void perform(async () => {
+      if (forgot) {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: location.origin + '/',
+        });
+        if (error) throw error;
+        notify('Check your email for a password reset link.');
+      } else if (reset) {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        onReset?.();
+      } else if (signup) {
+        if (!(await signUp(email.trim(), password)))
+          notify('Check your email to confirm your account, then sign in.');
+      } else await signIn(email.trim(), password);
+    });
+  }
   return (
-    <div className="min-h-full grid lg:grid-cols-2 bg-ink text-white">
-      <div className="hidden lg:flex flex-col justify-between p-12 border-r border-white/10 bg-surface">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center">
-            <FileSearch className="w-4.5 h-4.5 text-black" />
-          </div>
-          <span className="font-display text-2xl tracking-wide">DOCUMIND</span>
+    <main className="gate">
+      <section className="cover">
+        <div className="wordmark">
+          <img src="/favicon.svg" alt="" width="32" />
+          DocuMind
         </div>
-        <div className="max-w-md space-y-6">
-          <h1 className="text-4xl font-semibold tracking-tight leading-tight">Your documents. Understood.</h1>
-          <p className="text-muted leading-relaxed">
-            Upload searchable PDFs and UTF-8 text files. Ask questions and get answers that point to the exact page they came from.
+        <div>
+          <p>From question to proof.</p>
+          <h2>
+            Ask a question.
+            <br />
+            Go straight to
+            <br />
+            <em>the source.</em>
+          </h2>
+        </div>
+      </section>
+      <section className="access">
+        <form onSubmit={submit}>
+          <h1>
+            {forgot
+              ? 'Reset your password'
+              : reset
+                ? 'Choose a password'
+                : signup
+                  ? 'Create your account'
+                  : 'Welcome back'}
+          </h1>
+          <p>
+            {forgot
+              ? 'Enter your email to get a reset link.'
+              : reset
+                ? 'Set a new password to continue.'
+                : signup
+                  ? 'Choose how you’d like to get started.'
+                  : 'Sign in to pick up where you left off.'}
           </p>
-          <ul className="space-y-3 text-sm text-white/70">
-            <li className="flex gap-3"><Quote className="w-4 h-4 mt-0.5 text-accent shrink-0" /> Open cited passages to check the exact wording.</li>
-            <li className="flex gap-3"><ShieldCheck className="w-4 h-4 mt-0.5 text-accent shrink-0" /> Workspace members can read shared sources. Owners manage access.</li>
-          </ul>
-        </div>
-        <p className="text-xs text-white/30">Answers are verified heuristically and can still be wrong. Check important claims against the source.</p>
-      </div>
-
-      <div className="flex items-center justify-center p-6">
-        <motion.form
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25 }}
-          onSubmit={submit}
-          className="w-full max-w-sm space-y-5"
-        >
-          <div>
-            <h2 className="text-2xl font-semibold tracking-tight">{mode === 'signin' ? 'Welcome back' : 'Create your account'}</h2>
-            <p className="text-sm text-muted mt-1">{mode === 'signin' ? 'Sign in to your workspace.' : 'Start organising and questioning your documents.'}</p>
-          </div>
-
-          {mode === 'signup' && (
-            <div>
-              <label className="block text-xs text-muted mb-1.5" htmlFor="name">Name (optional)</label>
-              <input id="name" className={input} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
-            </div>
-          )}
-          <div>
-            <label className="block text-xs text-muted mb-1.5" htmlFor="email">Email</label>
-            <input id="email" type="email" required className={input} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-          </div>
-          <div>
-            <label className="block text-xs text-muted mb-1.5" htmlFor="password">Password</label>
-            <input
-              id="password"
-              type="password"
-              required
-              minLength={8}
-              className={input}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-            />
-            {mode === 'signup' && <p className="text-[11px] text-white/40 mt-1.5">At least 8 characters.</p>}
-          </div>
-
-          {error && <div role="alert" className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2">{error}</div>}
-          {notice && <div role="status" className="text-sm text-success bg-success/10 border border-success/30 rounded-lg px-3 py-2">{notice}</div>}
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-lg bg-accent hover:bg-accent-strong disabled:opacity-60 text-black font-semibold text-sm py-2.5 flex items-center justify-center gap-2 transition-colors"
-          >
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-            {mode === 'signin' ? 'Sign in' : 'Create account'}
-          </button>
-
-          <p className="text-sm text-muted text-center">
-            {mode === 'signin' ? 'New to DocuMind?' : 'Already have an account?'}{' '}
-            <button
-              type="button"
-              className="text-accent hover:underline"
-              onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(null); setNotice(null); }}
-            >
-              {mode === 'signin' ? 'Create an account' : 'Sign in'}
+          <fieldset disabled={busy}>
+            {!forgot && !reset && (
+              <>
+                {(Object.keys(providers) as Provider[]).map((id) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className="provider"
+                    onClick={() => perform(() => oauth(id))}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                      {providers[id][1]}
+                    </svg>
+                    {'Continue with ' + providers[id][0]}
+                  </button>
+                ))}
+                <div className="email-divider">OR USE EMAIL</div>
+              </>
+            )}
+            {!reset && (
+              <>
+                <label htmlFor="email">Email address</label>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  placeholder="name@company.com"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </>
+            )}
+            {!forgot && (
+              <>
+                <div className="flex justify-between">
+                  <label htmlFor="password">Password</label>
+                  {!signup && !reset && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        notify('');
+                        setMode('forgot');
+                      }}
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  key={mode}
+                  id="password"
+                  name="password"
+                  type="password"
+                  minLength={signup || reset ? 6 : 1}
+                  placeholder={signup || reset ? 'Create a password' : '••••••••••'}
+                  autoComplete={signup || reset ? 'new-password' : 'current-password'}
+                  required
+                />
+              </>
+            )}
+            <button type="submit" className="solid">
+              {busy
+                ? 'Please wait…'
+                : forgot
+                  ? 'Send reset link'
+                  : reset
+                    ? 'Save password'
+                    : signup
+                      ? 'Sign up with email'
+                      : 'Sign in with email'}
             </button>
-          </p>
-        </motion.form>
-      </div>
-    </div>
+            {message && <p role="status">{message}</p>}
+            {!reset && (
+              <div className="switch">
+                {forgot ? '' : signup ? 'Already have an account?' : 'New to DocuMind?'}{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    notify('');
+                    setMode(mode === 'signin' ? 'signup' : 'signin');
+                  }}
+                >
+                  {mode === 'signin' ? 'Create account' : 'Sign in'}
+                </button>
+              </div>
+            )}
+          </fieldset>
+          {!reset && (
+            <a href="#sample" onClick={() => performance.mark('sample-start')}>
+              Explore with synthetic demo data →
+            </a>
+          )}
+        </form>
+      </section>
+    </main>
   );
-};
-
+}
 export const ConfigMissingScreen: React.FC = () => (
   <div className="min-h-full flex items-center justify-center bg-ink text-white p-6">
     <div className="max-w-lg space-y-4 rounded-2xl border border-white/10 bg-raised p-8">
       <h1 className="text-xl font-semibold">Supabase is not configured</h1>
       <p className="text-sm text-muted leading-relaxed">
-        DocuMind needs a Supabase project for sign-in, storage and search. Set <code className="font-mono text-accent">VITE_SUPABASE_URL</code> and{' '}
-        <code className="font-mono text-accent">VITE_SUPABASE_ANON_KEY</code> and server-side <code className="font-mono text-accent">GEMINI_API_KEY</code>, then rebuild.
+        DocuMind needs a Supabase project for sign-in, storage and search. Set{' '}
+        <code className="font-mono text-accent">VITE_SUPABASE_URL</code> and{' '}
+        <code className="font-mono text-accent">VITE_SUPABASE_ANON_KEY</code> and server-side{' '}
+        <code className="font-mono text-accent">GEMINI_API_KEY</code>, then rebuild.
       </p>
-      <p className="text-sm text-muted">See <code className="font-mono">.env.example</code> and <code className="font-mono">docs/DEPLOYMENT.md</code>.</p>
+      <p className="text-sm text-muted">
+        See <code className="font-mono">.env.example</code> and{' '}
+        <code className="font-mono">docs/DEPLOYMENT.md</code>.
+      </p>
     </div>
   </div>
 );

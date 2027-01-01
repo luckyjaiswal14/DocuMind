@@ -1,3 +1,4 @@
+import { indexingMessage } from './lib/indexing';
 import { useState, useEffect, useRef } from 'react';
 import { api, post, request } from './services/api';
 import type { DocumentItem, Workspace, Citation } from './types';
@@ -30,10 +31,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 const latest = (r: Summary) =>
   [...r.review_events].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.verdict;
 export function Controls({
+  initialTab="Versions",
   workspace,
   userId,
   refresh,
 }: {
+  initialTab?:string;
   workspace: Workspace;
   userId: string;
   refresh: () => void;
@@ -47,13 +50,14 @@ export function Controls({
   const [index, setIndex] = useState<Index>();
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [record, pick] = useState('');
-  const [tab, view] = useState('Versions');
+  const [tab, view] = useState(initialTab);
   const [date, asOf] = useState(today);
+  const [pasteText, setPasteText] = useState(false);
   const [filter, search] = useState('');
   const [run, setRun] = useState<Run>();
   const [busy, wait] = useState(false);
   const [notice, say] = useState('');
-  const [queueFilter, filterQueue] = useState('All');
+  const [queueFilter, filterQueue] = useState(initialTab==='Reviews'?'Pending':'All');
   const [source, show] = useState<{ doc: DocumentItem; citation?: Citation }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const admin = index?.role === 'admin';
@@ -126,25 +130,16 @@ export function Controls({
     show({ doc, citation });
     dialog.current?.showModal();
   }
-  function lifecycle(d: DocumentItem, action: string) {
-    if (
-      !confirm(
-        action +
-          ' ' +
-          d.name +
-          ' v' +
-          d.revision +
-          '? ' +
-          (action === 'supersede'
-            ? 'Validity ends before ' + date
-            : action === 'revoke'
-              ? 'This permanently restricts the source and closes all workspace threads.'
-              : action === 'delete'
-                ? 'This deletes the file and closes all workspace threads.'
-                : ''),
-      )
-    )
-      return;
+  const [pending, setPending] = useState<{ doc: DocumentItem; action: string; date: string }>();
+  const confirmation = useRef<HTMLDialogElement>(null);
+  function lifecycle(doc: DocumentItem, action: string) {
+    setPending({ doc, action, date });
+    confirmation.current?.showModal();
+  }
+  function confirmLifecycle() {
+    if (!pending || busy || pending.doc.workspace_id !== workspace.id) return;
+    const { doc: d, action, date } = pending;
+    confirmation.current?.close();
     void perform(async () => {
       setRun(undefined);
       show(undefined);
@@ -178,7 +173,10 @@ export function Controls({
           <small>
             {workspace.name} · {index?.role}
           </small>
-          <h1>Evidence & review</h1>
+          <h1>{tab==='Runs'?'Saved runs':tab==='Reviews'?'Review queue':tab==='Compare'?'Compare releases':tab==='Access'?'Workspace settings':tab}</h1>
+          {tab==='Runs'&&<p>Revisit the answer and its sources. We check access again before export.</p>}
+          {tab==='Reviews'&&<p>Make the call. Check each claim against the evidence saved with the run.</p>}
+          {tab==='Compare'&&<p>Two versions. One place to see the difference.</p>}
         </div>
         <button
           onClick={() =>
@@ -193,7 +191,7 @@ export function Controls({
         </button>
       </div>
       <nav>
-        {['Versions', 'Compare', 'Reviews', 'Access', ...(admin ? ['Evaluation'] : [])].map((t) => (
+        {['Versions', 'Compare', 'Reviews', 'Runs', 'Access', ...(admin ? ['Evaluation'] : [])].map((t) => (
           <button
             key={t}
             aria-pressed={tab === t}
@@ -243,7 +241,12 @@ export function Controls({
                     const form = e.currentTarget;
                     const data = new FormData(form);
                     void perform(async () => {
-                      const file = data.get('file') as File;
+                      const content = String(data.get('content') ?? '');
+                      const title = String(data.get('title') ?? '').trim();
+                      if (pasteText && (!content.trim() || !title)) throw Error('Enter a title and document text.');
+                      const file = pasteText
+                        ? new File([content], title.replace(/\.txt$/i, '') + '.txt', { type: 'text/plain' })
+                        : data.get('file') as File;
                       if (!/\.(txt|pdf)$/i.test(file.name) || !file.size || file.size > 25 * 1024 * 1024)
                         throw Error('Choose a searchable PDF or UTF-8 TXT up to 25 MB.');
                       const d = await api.uploadDocument(
@@ -259,7 +262,7 @@ export function Controls({
                       await reload();
                       refresh();
                       if (d.processing_status === 'failed')
-                        throw Error(d.processing_error || 'Indexing failed');
+                        throw Error(indexingMessage(d.processing_error));
                       pick(d.record_id!);
                       form.reset();
                       say('Version indexed. Check earlier validity periods before comparison.');
@@ -270,10 +273,16 @@ export function Controls({
                     Collection
                     <input name="collection" defaultValue="General" required maxLength={80} />
                   </label>
-                  <label>
+                  <button type="button" onClick={() => setPasteText(!pasteText)}>
+                    {pasteText ? 'Choose a file instead' : 'Paste text instead'}
+                  </button>
+                  {pasteText ? <>
+                    <label>Document title<input name="title" required maxLength={120} /></label>
+                    <label style={{flexBasis:'100%'}}>Document text<textarea name="content" rows={5} required /></label>
+                  </> : <label>
                     Searchable PDF or UTF-8 TXT
                     <input type="file" required accept=".pdf,.txt" name="file" />
-                  </label>
+                  </label>}
                   <button className="primary">{record ? 'Add version' : 'Create record'}</button>
                 </form>
               )}
@@ -294,7 +303,7 @@ export function Controls({
                     {d.collection} · {d.processing_status} · {d.effective_on} →{' '}
                     {d.ends_on ? 'before ' + d.ends_on : 'open'} · {d.content_sha256?.slice(0, 12)}
                   </p>
-                  {d.processing_error && <p>{d.processing_error}</p>}
+                  {d.processing_error && <p>{indexingMessage(d.processing_error)}</p>}
                   <button onClick={() => pick(d.record_id!)}>Select record</button>
                   {d.processing_status === 'ready' && <button onClick={() => inspect(d)}>Inspect</button>}
                   {admin && (
@@ -349,9 +358,9 @@ export function Controls({
               </button>
             </form>
           )}
-          {tab === 'Reviews' && (
+          {(tab === 'Reviews'||tab==='Runs') && (
             <>
-              <h2>Review queue</h2>
+              <h2>{tab==='Runs'?'Run history':'Needs a decision'}</h2>
               <select
                 aria-label="Filter queue"
                 value={queueFilter}
@@ -361,6 +370,7 @@ export function Controls({
                   <option key={label}>{label}</option>
                 ))}
               </select>
+              {!!index.runs.length&&!queue.length&&<p>No runs match this filter.</p>}
               {!index.runs.length && <p>Use Compare to save an evidence run.</p>}
               <div className="queue">
                 {queue.map((r) => (
@@ -560,6 +570,22 @@ export function Controls({
           )}
         </fieldset>
       )}
+      <dialog ref={confirmation} aria-labelledby="version-action" onClose={() => setPending(undefined)}
+        style={{ width: 'min(440px, 94vw)', height: 'auto', padding: '24px' }}>
+        {pending && <>
+          <h2 id="version-action">Confirm {pending.action}</h2>
+          <p>{pending.doc.name} · v{pending.doc.revision}</p>
+          <p className="my-4">{pending.action === 'supersede'
+            ? 'Validity ends before ' + pending.date + '. Earlier comparisons will need a new review.'
+            : pending.action === 'revoke'
+              ? 'This permanently restricts the source and closes all workspace threads.'
+              : pending.action === 'delete'
+                ? 'This deletes the file and closes all workspace threads.'
+                : 'This rebuilds the search index for this version.'}</p>
+          <button autoFocus onClick={() => confirmation.current?.close()}>Cancel</button>
+          <button className="primary" disabled={busy} onClick={confirmLifecycle}>Confirm {pending.action}</button>
+        </>}
+      </dialog>
       <dialog ref={dialog} onClose={() => show(undefined)}>
         <button onClick={() => dialog.current?.close()}>Close source</button>
         {source && (

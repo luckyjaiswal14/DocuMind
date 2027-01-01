@@ -55,7 +55,7 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose, user, onSignOu
         <motion.div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
           <motion.div role="dialog" aria-modal="true" aria-label="Settings" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={{ duration: 0.15 }} onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-2xl border border-white/10 bg-surface shadow-2xl">
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-              <h2 className="font-semibold">Settings</h2>
+              <h2 className="font-semibold">Account &amp; appearance</h2>
               <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-md text-muted hover:text-white hover:bg-white/10"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-5 space-y-6 max-h-[70vh] overflow-y-auto">
@@ -65,6 +65,14 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose, user, onSignOu
                   <div className="min-w-0"><div className="text-sm truncate">{user?.email}</div><div className="text-xs text-muted">Signed in</div></div>
                   <button onClick={onSignOut} className="inline-flex items-center gap-2 rounded-lg border border-white/15 hover:bg-white/5 text-sm px-3 py-1.5"><LogOut className="w-4 h-4" /> Sign out</button>
                 </div>
+              <label className="block mt-4">Workspace accent
+                <select className="ml-4 bg-raised border border-white/10 rounded-md p-2" defaultValue={localStorage.getItem('accent')||'Lilac'} onChange={e=>{
+                  document.documentElement.dataset.accent=e.target.value;
+                  localStorage.setItem('accent',e.target.value);
+                  window.dispatchEvent(new Event('accent'));
+                }}>{['Lilac','Teal','Copper','Emerald','Amber'].map(a=><option key={a}>{a}</option>)}</select>
+              </label>
+              <p className="text-sm text-muted mt-2">Make it yours. Your reading preferences follow you across workspaces.</p>
               <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={async e=>{
                 e.preventDefault()
                 const full_name=String(new FormData(e.currentTarget).get('name')||'').trim()

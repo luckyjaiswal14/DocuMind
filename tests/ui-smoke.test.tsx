@@ -23,8 +23,10 @@ const doc = (over: Partial<DocumentItem> = {}): DocumentItem => ({
 describe('UI smoke (server-render, no browser)', () => {
   it('renders the sign-in screen with the tagline and form fields', () => {
     const html = renderToString(<AuthScreen />);
-    expect(html).toContain('Your documents. Understood.');
+    expect(html).toContain('From question to proof.');
     expect(html).toContain('type="password"');
+    for (const label of ['Continue with Google','Continue with Microsoft','Continue with Apple','Sign in with email','Ask a question.','the source.','/favicon.svg']) expect(html).toContain(label);
+    expect(html).not.toContain('SOP-QA-014');
   });
 
   it('renders the missing-config screen', () => {
@@ -41,7 +43,7 @@ describe('UI smoke (server-render, no browser)', () => {
         onRenameConversation={async () => undefined} onDeleteConversation={noop}
         collapsed={false} onToggleCollapse={noop} mobileOpen={false} onCloseMobile={noop} />
     );
-    for (const label of ['Dashboard', 'All documents', 'Recent documents', 'AI chat', 'Insights', 'Search', 'Settings']) expect(html).toContain(label);
+    for (const label of ['Overview', 'Documents', 'Review', 'Runs', 'Research', 'Insights', 'Search', 'Settings']) expect(html).toContain(label);
     expect(html).toContain('No conversations yet');
   });
 

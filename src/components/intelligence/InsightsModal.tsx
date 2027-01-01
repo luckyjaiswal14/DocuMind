@@ -1,3 +1,4 @@
+import { StudySource } from './StudySource';
 import React, { useState, useEffect } from 'react';
 import {
   Sparkles,
@@ -47,11 +48,11 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-[#0e0e0e] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-surface border border-white/15 shadow-2xl flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-[#080808]">
+        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-surface">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#F27D26]" />
+            <Sparkles className="w-4 h-4 text-accent" />
             <div>
               <h3 className="font-bold text-xs uppercase tracking-wider text-white">Deep Document Insights</h3>
               <div className="text-[10px] text-white/50 truncate max-w-md font-body">{document.name}</div>
@@ -69,16 +70,17 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {isLoading ? (
             <div className="py-20 text-center text-white/40 text-xs space-y-3">
-              <div className="w-8 h-8 border-2 border-[#F27D26] border-t-transparent rounded-full animate-spin mx-auto" />
+              <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin mx-auto" />
               <div className="font-bold uppercase tracking-wider text-[10px]">Analyzing themes, milestones, and statistical figures...</div>
             </div>
           ) : insight ? (
             <div className="space-y-6">
               {/* Key Themes Chips */}
+              <p className="text-xs text-white/60">Based on selected passages from this document.</p>
               {insight.keyTopics && insight.keyTopics.length > 0 && (
                 <div className="space-y-2">
                   <div className="text-[10px] font-bold text-white/50 uppercase tracking-[0.2em] flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-[#F27D26]" />
+                    <Layers className="w-3.5 h-3.5 text-accent" />
                     <span>Core Themes & Focus Areas</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -105,13 +107,14 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
                     {insight.notableMetrics.map((m, idx) => (
                       <div
                         key={idx}
-                        className="p-4 rounded-xl bg-[#141414] border border-white/15 space-y-1"
+                        className="p-4 rounded-xl bg-surface border border-white/15 space-y-1"
                       >
                         <div className="text-[10px] font-bold text-white/50 uppercase tracking-wider">{m.label}</div>
-                        <div className="text-lg font-black text-[#F27D26] font-mono tracking-tight">
+                        <div className="text-lg font-black text-accent font-mono tracking-tight">
                           {m.value}
                         </div>
                         <div className="text-[10px] text-white/40 font-mono">Page {m.pageNumber} · {m.context}</div>
+                        <StudySource document={document} source={m} />
                       </div>
                     ))}
                   </div>
@@ -122,17 +125,17 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
               {insight.majorFindings && insight.majorFindings.length > 0 && (
                 <div className="space-y-2">
                   <div className="text-[10px] font-bold text-white/50 uppercase tracking-[0.2em] flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#F27D26]" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
                     <span>Key Findings & Discoveries</span>
                   </div>
                   <div className="space-y-2">
                     {insight.majorFindings.map((finding, idx) => (
                       <div
                         key={idx}
-                        className="p-3.5 rounded-xl bg-[#121212] border border-white/10 text-xs text-white/80 flex items-start gap-2.5 font-body"
+                        className="p-3.5 rounded-xl bg-surface border border-white/10 text-xs text-white/80 flex items-start gap-2.5 font-body"
                       >
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#F27D26] shrink-0 mt-1.5" />
-                        <span className="leading-relaxed">{finding}</span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0 mt-1.5" />
+                        <div className="leading-relaxed">{finding}<StudySource document={document} source={insight.findingSources?.[idx]} /></div>
                       </div>
                     ))}
                   </div>
@@ -146,17 +149,17 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
                     <Calendar className="w-3.5 h-3.5 text-white" />
                     <span>Timeline Milestones & Dates</span>
                   </div>
-                  <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#121212] overflow-hidden">
+                  <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-surface overflow-hidden">
                     {insight.importantDates.map((ms, idx) => (
                       <div
                         key={idx}
                         className="p-3.5 text-xs flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3">
-                          <span className="font-mono font-bold text-[#F27D26] bg-[#F27D26]/10 px-2.5 py-0.5 rounded-full border border-[#F27D26]/20 text-[10px] uppercase">
+                          <span className="font-mono font-bold text-accent bg-accent/10 px-2.5 py-0.5 rounded-full border border-accent/20 text-[10px] uppercase">
                             {ms.date}
                           </span>
-                          <span className="text-white/80 font-body">{ms.context}</span>
+                          <div className="text-white/80 font-body">{ms.context}<StudySource document={document} source={ms} /></div>
                         </div>
                         <span className="text-[10px] text-white/40 font-mono">
                           p. {ms.pageNumber}
@@ -175,7 +178,7 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 border-t border-white/10 bg-[#080808] flex justify-end">
+        <div className="p-4 border-t border-white/10 bg-surface flex justify-end">
           <button
             onClick={onClose}
             className="px-5 py-2 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white text-black hover:bg-white/90 transition-colors shadow-sm"

@@ -6,7 +6,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Clock,
-  FileSearch,
+
   Files,
   LayoutDashboard,
   Lightbulb,
@@ -21,7 +21,7 @@ import {
 import type { Conversation, Workspace } from '../../types';
 import { cn } from '../../lib/utils';
 
-export type ActiveTab = 'dashboard' | 'documents' | 'recent' | 'chat' | 'insights' | 'search' | 'controls';
+export type ActiveTab = 'dashboard' | 'documents' | 'recent' | 'chat' | 'insights' | 'search' | 'controls' | 'review' | 'runs';
 
 interface SidebarProps {
   userId?:string;
@@ -51,13 +51,13 @@ interface SidebarProps {
 }
 
 const NAV: Array<{ id: ActiveTab; label: string; icon: React.ElementType }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'documents', label: 'All documents', icon: Files },
-  { id: 'recent', label: 'Recent documents', icon: Clock },
-  { id: 'chat', label: 'AI chat', icon: MessageSquare },
-  { id: 'controls', label: 'Evidence & review', icon: Check },
-  { id: 'insights', label: 'Insights', icon: Lightbulb },
-  { id: 'search', label: 'Search', icon: Search },
+  { id:'dashboard',label:'Overview',icon:LayoutDashboard },
+  { id:'documents',label:'Documents',icon:Files },
+  { id:'search',label:'Search',icon:Search },
+  { id:'chat',label:'Research',icon:MessageSquare },
+  { id:'insights',label:'Insights',icon:Lightbulb },
+  { id:'review',label:'Review',icon:Check },
+  { id:'runs',label:'Runs',icon:Clock },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = (p) => {
@@ -95,11 +95,9 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
   const body = (
     <div className="h-full flex flex-col bg-surface border-r border-white/10">
       {/* Logo */}
-      <div className={cn('h-14 flex items-center gap-2.5 border-b border-white/10 shrink-0', collapsed ? 'justify-center' : 'px-4')}>
-        <div className="w-7 h-7 rounded-md bg-accent flex items-center justify-center shrink-0">
-          <FileSearch className="w-4 h-4 text-black" />
-        </div>
-        {!collapsed && <span className="font-display text-xl tracking-wide">DOCUMIND</span>}
+      <div className={cn('h-[66px] flex items-center gap-2.5 border-b border-white/10 shrink-0', collapsed ? 'justify-center' : 'px-4')}>
+        <img src="/favicon.svg" alt="" width="32"/>
+        {!collapsed && <span className="font-display text-2xl">DocuMind</span>}
       </div>
 
       {/* Workspace selector */}
@@ -199,12 +197,13 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
             <button
               key={id}
               onClick={() => go(id)}
+              aria-label={label}
               title={collapsed ? label : undefined}
               aria-current={active ? 'page' : undefined}
               className={cn(
                 'w-full flex items-center gap-3 rounded-lg text-sm transition-colors',
                 collapsed ? 'justify-center p-2.5' : 'px-3 py-2',
-                active ? 'bg-white/10 text-white' : 'text-white/60 hover:text-white hover:bg-white/5'
+                active ? 'bg-raised-2 text-accent font-semibold' : 'text-white/60 hover:text-white hover:bg-white/5'
               )}
             >
               <Icon className={cn('w-4 h-4 shrink-0', active && 'text-accent')} />
@@ -238,7 +237,7 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
           </div>
           <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5">
             {filteredConversations.length === 0 && (
-              <p className="px-3 py-4 text-xs text-muted">{p.conversations.length === 0 ? 'No conversations yet. Ask your first question in AI chat.' : 'No matches.'}</p>
+              <p className="px-3 py-4 text-xs text-muted">{p.conversations.length === 0 ? 'No conversations yet. Ask your first question in Research.' : 'No matches.'}</p>
             )}
             {filteredConversations.map((c) => (
               <div key={c.id} className={cn('group flex items-center rounded-md', p.activeConversationId === c.id && p.activeTab === 'chat' ? 'bg-white/10' : 'hover:bg-white/5')}>
@@ -302,7 +301,7 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
   return (
     <>
       {/* Desktop */}
-      <aside className={cn('hidden lg:block shrink-0 transition-[width] duration-200 ease-out', p.collapsed ? 'w-16' : 'w-72')}>{body}</aside>
+      <aside className={cn('hidden lg:block shrink-0 transition-[width] duration-200 ease-out', p.collapsed ? 'w-[68px]' : 'w-64')}>{body}</aside>
 
       {/* Mobile drawer */}
       <AnimatePresence>

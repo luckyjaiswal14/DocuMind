@@ -22,7 +22,7 @@ export const InsightsHub: React.FC<Props> = (p) => {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Insights</h1>
-            <p className="text-sm text-muted mt-1">Summaries, key findings, entities, comparisons and quizzes built from your documents.</p>
+            <p className="text-sm text-muted mt-1">Spot the gaps in your evidence.</p>
           </div>
           <button onClick={p.onCompare} disabled={ready.length < 2} title={ready.length < 2 ? 'Needs two processed documents' : undefined} className="self-start inline-flex items-center gap-2 rounded-lg border border-white/15 hover:bg-white/5 disabled:opacity-40 text-sm px-4 py-2">
             <GitCompare className="w-4 h-4" /> Compare two documents

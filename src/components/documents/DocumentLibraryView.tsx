@@ -1,3 +1,4 @@
+import { indexingMessage } from '../../lib/indexing';
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Download, Eye, FileText, Lightbulb, MessageSquare, RotateCw, ScanText, Search, Sparkles, Trash2, Upload, HelpCircle } from 'lucide-react';
@@ -6,6 +7,7 @@ import { formatBytes, formatDate } from '../../lib/utils';
 import { StatusBadge } from '../ui/StatusBadge';
 
 interface Props {
+  onVersions?:()=>void;
   canManage?:boolean;
   title: string;
   description: string;
@@ -53,6 +55,7 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
       <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="max-w-6xl mx-auto p-5 md:p-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
+            {p.onVersions&&<button className="outline mb-3" onClick={p.onVersions}>Evidence &amp; review</button>}
             <h1 className="text-2xl font-semibold tracking-tight">{p.title}</h1>
             <p className="text-sm text-muted mt-1">{p.description}</p>
           </div>
@@ -107,9 +110,12 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
                     <StatusBadge doc={d} />
                   </div>
 
+                  {d.processing_status === 'embedding' && d.retry_at && (
+                    <p className="text-xs text-muted">Indexing paused for Gemini’s rate limit. Resumes at {new Date(d.retry_at).toLocaleTimeString()}.</p>
+                  )}
                   {d.processing_status === 'failed' && (
                     <div className="text-xs text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 flex items-start gap-2">
-                      <span className="flex-1">{d.processing_error || 'Processing failed.'}</span>
+                      <span className="flex-1">{indexingMessage(d.processing_error)}</span>
                       <button onClick={() => p.onRetry(d)} className="inline-flex items-center gap-1 text-accent hover:underline shrink-0"><RotateCw className="w-3 h-3" /> Retry</button>
                     </div>
                   )}

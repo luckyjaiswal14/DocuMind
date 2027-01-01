@@ -1,3 +1,4 @@
+import { StudySource } from './StudySource';
 import React, { useState, useEffect } from 'react';
 import {
   Building,
@@ -44,7 +45,7 @@ export const EntityExtractorModal: React.FC<EntityExtractorModalProps> = ({
   if (!isOpen || !document) return null;
 
   const entities = data?.entities || [];
-  const categories = ['all', 'Organization', 'Person', 'Financial', 'Date', 'Metric', 'Requirement'];
+  const categories = ['all', 'Organization', 'Person', 'Financial', 'Date', 'Metric', 'Requirement', 'Term'];
 
   const filteredEntities = entities.filter((ent) => {
     const matchesCat =
@@ -72,17 +73,17 @@ export const EntityExtractorModal: React.FC<EntityExtractorModalProps> = ({
       case 'metric':
         return <span className="px-2 py-0.5 rounded text-[10px] bg-indigo-950/60 text-indigo-300 border border-indigo-500/30">Metric</span>;
       default:
-        return <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300">Entity</span>;
+        return <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300">{cat || "Entity"}</span>;
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-[#0e0e0e] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-surface border border-white/15 shadow-2xl flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-[#080808]">
+        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-surface">
           <div className="flex items-center gap-2">
-            <Building className="w-4 h-4 text-[#F27D26]" />
+            <Building className="w-4 h-4 text-accent" />
             <div>
               <h3 className="font-bold text-xs uppercase tracking-wider text-white">Structured Entity Extraction</h3>
               <div className="text-[10px] text-white/50 truncate max-w-md font-body">{document.name}</div>
@@ -97,7 +98,7 @@ export const EntityExtractorModal: React.FC<EntityExtractorModalProps> = ({
         </div>
 
         {/* Filter Toolbar */}
-        <div className="p-3.5 border-b border-white/10 bg-[#121212] flex flex-wrap items-center justify-between gap-3">
+        <div className="p-3.5 border-b border-white/10 bg-surface flex flex-wrap items-center justify-between gap-3">
           {/* Categories */}
           <div className="flex items-center gap-1.5 overflow-x-auto">
             {categories.map((cat) => (
@@ -107,7 +108,7 @@ export const EntityExtractorModal: React.FC<EntityExtractorModalProps> = ({
                 className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors ${
                   selectedCategory.toLowerCase() === cat.toLowerCase()
                     ? 'bg-white text-black shadow-sm'
-                    : 'bg-[#181818] text-white/50 hover:text-white border border-white/10'
+                    : 'bg-raised-2 text-white/50 hover:text-white border border-white/10'
                 }`}
               >
                 {cat}
@@ -120,10 +121,10 @@ export const EntityExtractorModal: React.FC<EntityExtractorModalProps> = ({
             <Search className="w-3.5 h-3.5 text-white/40 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Search extracted entities..."
+              placeholder="Search names and context..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-[#181818] border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#F27D26] w-52 font-body"
+              className="pl-8 pr-3 py-1.5 rounded-xl bg-raised-2 border border-white/15 text-xs text-white placeholder-white/30 focus:outline-none focus:border-accent w-52 font-body"
             />
           </div>
         </div>
@@ -132,11 +133,11 @@ export const EntityExtractorModal: React.FC<EntityExtractorModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4">
           {isLoading ? (
             <div className="py-16 text-center text-white/40 text-xs space-y-3">
-              <div className="w-8 h-8 border-2 border-[#F27D26] border-t-transparent rounded-full animate-spin mx-auto" />
+              <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin mx-auto" />
               <div className="font-bold uppercase tracking-wider text-[10px]">Extracting entities, organizations, and financial figures...</div>
             </div>
           ) : filteredEntities.length > 0 ? (
-            <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#121212] overflow-hidden">
+            <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-surface overflow-hidden">
               {filteredEntities.map((ent, idx) => (
                 <div key={idx} className="p-4 hover:bg-white/5 text-xs space-y-1.5 transition-colors">
                   <div className="flex items-center justify-between">
@@ -149,8 +150,9 @@ export const EntityExtractorModal: React.FC<EntityExtractorModalProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-white/60 leading-relaxed italic font-body">
-                    "{ent.context}"
+                    {ent.context}
                   </p>
+                  <StudySource document={document} source={ent} />
                 </div>
               ))}
             </div>
@@ -162,7 +164,7 @@ export const EntityExtractorModal: React.FC<EntityExtractorModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 border-t border-white/10 bg-[#080808] flex items-center justify-between text-xs text-white/50">
+        <div className="p-4 border-t border-white/10 bg-surface flex items-center justify-between text-xs text-white/50">
           <span className="font-mono text-[10px] font-bold uppercase tracking-wider">Total Entities: {filteredEntities.length}</span>
           <button
             onClick={onClose}

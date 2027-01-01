@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { api } from '../../services/api';
 import type { Anchor } from '../../evidence';
@@ -11,6 +11,7 @@ export function PdfPage({
   text,
   anchor,
   hash,
+  onRendered,
 }: {
   id: string;
   page: number;
@@ -18,11 +19,17 @@ export function PdfPage({
   text: string;
   anchor?: Anchor;
   hash?: string;
+  onRendered?: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState('Loading original…');
+  // Center after the canvas and caption have their final dimensions, before paint.
+  useLayoutEffect(() => {
+    if (status !== 'Loading original…' && anchor?.page === page) onRendered?.();
+  }, [status, anchor, page, onRendered]);
   useEffect(() => {
     let closed = false;
+    setStatus('Loading original…');
     const abort = new AbortController();
     let task: import('pdfjs-dist').PDFDocumentLoadingTask | undefined;
     const show = async () => {
@@ -97,7 +104,7 @@ export function PdfPage({
       abort.abort();
       void task?.destroy();
     };
-  }, [id, page, zoom, text, anchor, hash]);
+  }, [id, page, zoom, text, anchor, hash, onRendered]);
   return (
     <figure style={{ overflow: 'auto' }}>
       <canvas aria-label={'PDF page ' + page} ref={canvas} style={{ width: zoom + '%', maxWidth: 'none' }} />

@@ -114,3 +114,35 @@ describe('processDocument', () => {
     expect(doc.processing_error).toMatch(/not found in storage/);
   });
 });
+
+describe('Gemini quota handling', () => {
+  it('keeps completed batches and resumes a minute limit without another upload', async () => {
+    const {repo,doc,state}=fakeRepo({processing_status:'embedding', chunks_total:19});
+    state.pages=[{}];
+    state.chunks=Array.from({length:19},(_,id)=>({id,content:'Passage '+id,embedded:false}));
+    vi.mocked(embedDocuments).mockResolvedValueOnce(Array(16).fill([1,2])).mockRejectedValueOnce(
+      Object.assign(new Error(JSON.stringify({error:{code:429,message:'Quota exceeded for metric: embed_content_free_tier_requests, limit: 100 per minute',details:[{retryDelay:'76s'}]}})),{status:429}));
+    const paused=await processDocument(repo,'doc1');
+    expect(paused.more).toBe(true);
+    expect(paused.retryAfterMs).toBe(77000);
+    expect(doc.chunks_embedded).toBe(16);
+    expect(doc.processing_status).toBe('embedding');
+    expect(doc.processing_error).toMatch(/Resuming automatically/);
+    expect(doc.processing_error).not.toContain('429');
+    doc.retry_at=paused.document.retry_at;
+    await processDocument(repo,'doc1');
+    expect(embedDocuments).toHaveBeenCalledTimes(2);
+    doc.retry_at=new Date(0).toISOString();
+    expect((await processDocument(repo,'doc1')).document.processing_status).toBe('ready');
+    expect(embedDocuments).toHaveBeenLastCalledWith(['Passage 16','Passage 17','Passage 18']);
+    expect(parseDocument).not.toHaveBeenCalled();
+    expect(doc.processing_error).toBeNull();
+  });
+  it('stops on daily quota without exposing the provider payload',async()=>{
+    vi.mocked(embedDocuments).mockRejectedValueOnce(new Error('{"code":429,"message":"RequestsPerDay quota exceeded"}'));
+    const {repo,doc}=fakeRepo();
+    expect((await processDocument(repo,'doc1')).more).toBe(false);
+    expect(doc.processing_error).toContain('Progress is saved');
+    expect(doc.processing_error).not.toContain('429');
+  });
+});

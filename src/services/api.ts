@@ -23,9 +23,25 @@ export class ApiError extends Error {
   }
 }
 
-async function authHeader(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
+let refreshing: ReturnType<typeof supabase.auth.refreshSession> | undefined;
+
+async function authenticatedFetch(url: string, init: RequestInit) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const send = (token?: string) => {
+    const headers = new Headers(init.headers);
+    if (token) headers.set('Authorization', 'Bearer ' + token);
+    return fetch(url, { ...init, headers });
+  };
+  const response = await send(session?.access_token);
+  if (response.status !== 401 || !session) return response;
+  const { data: { session: current } } = await supabase.auth.getSession();
+  if (!current || current.user.id !== session.user.id) return response;
+  // A concurrent request may already have refreshed this session.
+  if (current.access_token !== session.access_token) return send(current.access_token);
+  refreshing ??= supabase.auth.refreshSession().finally(() => { refreshing = undefined; });
+  const { data, error } = await refreshing;
+  if (error || data.session?.user.id !== session.user.id) return response;
+  return send(data.session.access_token);
 }
 
 async function readError(res: Response): Promise<ApiError> {
@@ -43,16 +59,13 @@ async function readError(res: Response): Promise<ApiError> {
 }
 
 export async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { ...(await authHeader()), ...(init.headers as Record<string, string>) };
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   if (init.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { ...init, headers });
+    res = await authenticatedFetch(`/api${path}`, { ...init, headers });
   } catch {
     throw new ApiError(0, 'Network error. Check your connection and try again.');
-  }
-  if (res.status === 401) {
-    await supabase.auth.signOut();
   }
   if (!res.ok) throw await readError(res);
   return (await res.json()) as T;
@@ -118,7 +131,7 @@ export const api = {
     await request(`/documents/${id}`, { method: 'DELETE' });
   },
   /** Continue/finish server-side ingestion. Idempotent. */
-  async processDocument(id: string): Promise<{ document: DocumentItem; more: boolean }> {
+  async processDocument(id: string): Promise<{ document: DocumentItem; more: boolean; retryAfterMs?: number }> {
     return post(`/documents/${id}/process`, {});
   },
 
@@ -137,8 +150,6 @@ export const api = {
       filename: file.name,
       size: file.size,...version,
     });
-    onUpdate?.(document);
-
     const { error } = await supabase.storage
       .from('documents')
       .uploadToSignedUrl(upload.path, upload.token, file, { contentType: contentTypeFor(file),cacheControl:"0" });
@@ -147,15 +158,22 @@ export const api = {
       throw new ApiError(0, `Upload failed: ${error.message}`);
     }
 
+    // A retry can now resume this exact stored file, even if the first process request fails.
+    onUpdate?.(document);
     return api.finishProcessing(document.id, onUpdate);
   },
 
   async finishProcessing(id: string, onUpdate?: (doc: DocumentItem) => void): Promise<DocumentItem> {
-    for (let i = 0; i < 120; i++) {
-      const { document, more } = await api.processDocument(id);
+    let lastProgress = -1;
+    for (let idle = 0; idle < 120; idle++) {
+      const { document, more, retryAfterMs } = await api.processDocument(id);
+      if ((document.chunks_embedded ?? 0) > lastProgress) {
+        lastProgress = document.chunks_embedded ?? 0;
+        idle = 0;
+      }
       onUpdate?.(document);
       if (!more || document.processing_status === 'ready' || document.processing_status === 'failed') return document;
-      await sleep(1000);
+      await sleep(Math.max(1000, retryAfterMs ?? 0));
     }
     throw new ApiError(0, 'Processing is taking unusually long. It will resume when you reopen DocuMind.');
   },
@@ -189,14 +207,13 @@ export const api = {
     onMeta?: (meta: { conversation?: Conversation; userMessage?: Message }) => void;
   }): Promise<ChatResult> {
     const { onChunk, onStatus, onMeta, ...body } = params;
-    const headers = { 'Content-Type': 'application/json', ...(await authHeader()) };
+    const headers = { 'Content-Type': 'application/json' };
     let res: Response;
     try {
-      res = await fetch('/api/chat', { method: 'POST', headers, body: JSON.stringify({ ...body, stream: true }) });
+      res = await authenticatedFetch('/api/chat', { method: 'POST', headers, body: JSON.stringify({ ...body, stream: true }) });
     } catch {
       throw new ApiError(0, 'Network error. Check your connection and try again.');
     }
-    if (res.status === 401) await supabase.auth.signOut();
     if (!res.ok) throw await readError(res);
     if (!res.body) throw new ApiError(0, 'Streaming is not supported by this browser.');
 

@@ -19,16 +19,19 @@ import { formatBytes } from '../../lib/utils';
 interface DocumentReaderProps {
   document: DocumentItem | null;
   initialPage?: number;
-  citation?: import("../../types").Citation;
+  citation?: Pick<import("../../types").Citation, "quoted_text" | "anchor">;
+  excerpt?: string;
   onClose?: () => void;
 }
 
 export const DocumentReader: React.FC<DocumentReaderProps> = ({
   document,
   initialPage = 1,
-  citation,
+  citation: supplied,
+  excerpt,
   onClose,
 }) => {
+  const [copyMessage,setCopyMessage]=useState("");
   const [pages, setPages] = useState<DocumentPage[]>([]);
   const [currentPage, setCurrentPage] = useState<number>(initialPage);
   const [zoom, setZoom] = useState<number>(100);
@@ -62,6 +65,16 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
   };
 
   const activePageData = pages.find((p) => p.page_number === currentPage && p.document_id === document?.id);
+  const highlight = React.useRef<HTMLElement>(null);
+  const centerQuote = React.useCallback(() => highlight.current?.scrollIntoView({block:"center",inline:"nearest"}), []);
+  const citation = React.useMemo(() => {
+    if (supplied || !excerpt || !activePageData || currentPage !== initialPage) return supplied;
+    const text = activePageData.content;
+    const start = text.indexOf(excerpt);
+    if (start < 0 || start !== text.lastIndexOf(excerpt)) return {quoted_text:excerpt,anchor:undefined};
+    return {quoted_text:excerpt,anchor:{version:activePageData.document_id,page:currentPage,start,end:start+excerpt.length,quote:excerpt}};
+  }, [supplied, excerpt, activePageData, currentPage, initialPage]);
+  useEffect(() => { centerQuote(); }, [citation, activePageData, searchQuery, centerQuote]);
   const totalPagesCount = Math.max(pages.length, document?.page_count || 1);
 
   const handlePrevPage = () => {
@@ -81,7 +94,9 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
       const parts = a && a.version===document?.id && a.page===currentPage && a.quote===citation.quoted_text &&
         resolve(pages.map(p=>({version:p.document_id,page:p.page_number,text:p.content})),a);
       if (!parts) return <span role="alert">Needs review · Exact citation unavailable. No passage selected.</span>;
-      return <>{parts[0]}<mark ref={node=>{node?.scrollIntoView({block:"center"})}}>{parts[1]}</mark>{parts[2]}</>;
+      return <><button type="button" className="block text-accent mb-3 text-sm" onClick={async()=>{
+        try{await navigator.clipboard.writeText(parts[1]);setCopyMessage("Quote copied")}catch{setCopyMessage("Select the highlighted text to copy it.")}
+      }}>Copy quote</button><span role="status" className="block">{copyMessage}</span>{parts[0]}<mark ref={highlight}>{parts[1]}</mark>{parts[2]}</>;
     }
     if (!term || term.length < 3) return text;
 
@@ -90,7 +105,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
       part && part.toLowerCase() === term.toLowerCase() ? (
         <mark
           key={i}
-          className="bg-[#F27D26]/30 text-white font-bold px-1 rounded border-b-2 border-[#F27D26]"
+          className="bg-accent/30 text-white font-bold px-1 rounded border-b-2 border-accent"
         >
           {part}
         </mark>
@@ -102,22 +117,22 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
 
   if (!document) {
     return (
-      <div className="h-full flex flex-col items-center justify-center p-6 text-center text-white/40 bg-[#0a0a0a]">
+      <div className="h-full flex flex-col items-center justify-center p-6 text-center text-white/40 bg-surface">
         <BookOpen className="w-12 h-12 text-white/20 mb-3" />
         <div className="text-sm font-bold text-white uppercase tracking-wider">Document Reader</div>
         <p className="text-xs text-white/50 mt-1 max-w-xs font-body leading-relaxed">
-          Select a document from the left panel or click any citation link to read full document pages.
+          Open a document or select a citation to read the exact passage.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[#0a0a0a]">
+    <div className="h-full flex flex-col overflow-hidden bg-surface">
       {/* Reader Control Toolbar */}
-      <div className="p-3 border-b border-white/10 bg-[#080808] flex flex-wrap items-center justify-between gap-2">
+      <div className="p-3 border-b border-white/10 bg-surface flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <FileText className="w-4 h-4 text-[#F27D26] shrink-0" />
+          <FileText className="w-4 h-4 text-accent shrink-0" />
           <div className="min-w-0">
             <div className="text-xs font-bold text-white uppercase tracking-wide truncate">{document.name}</div>
             <div className="text-[10px] text-white/40 flex items-center gap-1.5 font-mono">
@@ -129,7 +144,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
         </div>
 
         {/* Page Switcher */}
-        <div className="flex items-center gap-1 bg-[#141414] px-2 py-1 rounded-lg border border-white/10 text-xs">
+        <div className="flex items-center gap-1 bg-surface px-2 py-1 rounded-lg border border-white/10 text-xs">
           <button
             onClick={handlePrevPage}
             disabled={currentPage <= 1}
@@ -162,11 +177,11 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
               placeholder="Find..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-7 pr-2 py-1 rounded-lg bg-[#141414] border border-white/10 text-[11px] text-white placeholder-white/30 focus:outline-none focus:border-[#F27D26] w-24 font-body"
+              className="pl-7 pr-2 py-1 rounded-lg bg-surface border border-white/10 text-[11px] text-white placeholder-white/30 focus:outline-none focus:border-accent w-24 font-body"
             />
           </div>
 
-          <div className="flex items-center gap-0.5 bg-[#141414] rounded-lg border border-white/10 p-0.5">
+          <div className="flex items-center gap-0.5 bg-surface rounded-lg border border-white/10 p-0.5">
             <button
               onClick={() => setZoom((z) => Math.max(70, z - 10))}
               className="p-1 hover:bg-white/10 text-white/60 hover:text-white rounded transition-colors"
@@ -187,26 +202,26 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
       </div>
 
       {/* Page Canvas / Text Area */}
-      <div className="flex-1 overflow-y-auto p-6 bg-[#050505] flex justify-center">
+      <div className="flex-1 overflow-y-auto p-6 bg-ink flex justify-center">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center h-48 text-white/40 text-xs">
-            <div className="w-6 h-6 border-2 border-[#F27D26] border-t-transparent rounded-full animate-spin mb-2" />
+            <div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin mb-2" />
             <span className="uppercase tracking-wider font-bold text-[10px]">Loading Page {currentPage}...</span>
           </div>
         ) : (
           <div
-            className="w-full max-w-3xl rounded-2xl bg-[#111111] border border-white/15 p-8 shadow-2xl font-body leading-relaxed text-white/90 transition-all"
+            className="w-full max-w-3xl rounded-2xl bg-surface border border-white/15 p-8 shadow-2xl font-body leading-relaxed text-white/90 transition-all"
             style={{ fontSize: `${(zoom / 100) * 14}px` }}
           >
             {/* Page Header Stamp */}
             <div className="flex items-center justify-between pb-4 mb-5 border-b border-white/10 text-[10px] font-mono text-white/40 uppercase tracking-wider">
               <span className="truncate font-bold text-white/60">{document.name}</span>
-              <span className="text-[#F27D26] font-bold">PAGE {currentPage}</span>
+              <span className="text-accent font-bold">PAGE {currentPage}</span>
             </div>
 
-            {document.file_type==="pdf" && activePageData && <PdfPage key={[document.id,currentPage,zoom].join("/")} id={document.id} page={currentPage} zoom={zoom} text={activePageData.content} anchor={citation?.anchor} hash={document.content_sha256} />}
+            {document.file_type==="pdf" && activePageData && <PdfPage onRendered={centerQuote} key={[document.id,currentPage,zoom].join("/")} id={document.id} page={currentPage} zoom={zoom} text={activePageData.content} anchor={citation?.anchor} hash={document.content_sha256} />}
             {/* Render Page Content */}
-            <div className="whitespace-pre-wrap font-body text-white/80 leading-relaxed">
+            <div className="whitespace-pre-wrap font-display text-white/80 leading-relaxed">
               {activePageData?.content
                 ? renderHighlightedContent(activePageData.content)
                 : 'Page unavailable or access restricted.'}

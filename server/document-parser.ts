@@ -1,4 +1,3 @@
-import { PDFParse } from 'pdf-parse';
 import mammoth from 'mammoth';
 
 
@@ -30,6 +29,7 @@ export async function parsePdfDocument(
   let fullText = '';
 
   try {
+    const { PDFParse } = await import('pdf-parse');
     const parser = new PDFParse({ data: buffer });
     const textResult = await parser.getText();
     pageCount = textResult.total || 1;

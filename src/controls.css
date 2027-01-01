@@ -59,7 +59,7 @@
   flex: 1 1 180px;
   min-width: 0;
 }
-.controls :is(input, select, button) {
+.controls :is(input, select, button, textarea) {
   max-width: 100%;
   min-width: 0;
   border: 1px solid var(--edge);
@@ -104,33 +104,6 @@
   background: #10101bc4;
 }
 
-.private {
-  --color-ink: var(--base);
-  --color-surface: var(--panel);
-  --color-raised: color-mix(in srgb, var(--panel) 94%, var(--fg));
-  --color-raised-2: color-mix(in srgb, var(--panel) 90%, var(--fg));
-  --color-muted: var(--dim);
-  background: var(--base);
-  color: var(--fg);
-}
-.private [class*='bg-[#0'] {
-  background-color: var(--base);
-}
-.private [class*='bg-[#1'] {
-  background-color: var(--panel);
-}
-.private [class~='bg-[#F27D26]'],
-.private [class~='bg-accent'] {
-  background-color: var(--purple);
-  color: var(--panel);
-}
-.private [class*='text-[#F27D26]'],
-.private .text-accent {
-  color: var(--purple);
-}
-.private [class*='border-[#F27D26]'] {
-  border-color: var(--purple);
-}
 .private :is(button, input, select, textarea):focus-visible {
   outline: 2px solid var(--purple);
   outline-offset: 2px;
@@ -176,12 +149,6 @@
   color: #92213b;
   background: #ffe7eb;
 }
-.private .font-display {
-  font-family: inherit;
-  letter-spacing: -0.025em;
-  font-weight: 700;
-}
-
 .controls dialog {
   background: var(--base);
   color: var(--fg);

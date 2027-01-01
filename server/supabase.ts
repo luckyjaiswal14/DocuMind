@@ -30,6 +30,9 @@ export async function authenticate(req: Request): Promise<AuthContext> {
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
   const { data, error } = await db.auth.getUser(token);
+  if (error && (!error.status || error.status >= 500 || error.status === 429)) {
+    throw new HttpError(503, 'Session verification is temporarily unavailable. Please retry.');
+  }
   if (error || !data.user) throw unauthorized('Session expired or invalid. Please sign in again.');
   return { user: data.user, token, db };
 }

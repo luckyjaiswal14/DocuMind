@@ -1,3 +1,4 @@
+import { indexingMessage } from '../../lib/indexing';
 import React, { useCallback, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, FileUp, Loader2, RotateCw, X, AlertCircle } from 'lucide-react';
@@ -38,12 +39,15 @@ export const DocumentUploadModal: React.FC<Props> = ({ isOpen, onClose, workspac
     async (job: Job) => {
       if (!workspaceId) return;
       try {
-        patch(job.key, { state: 'uploading', error: undefined });
-        const final = await api.uploadDocument(job.file, workspaceId, (doc) => {
+        patch(job.key, { state: job.doc ? 'processing' : 'uploading', error: undefined });
+        const update = (doc: DocumentItem) => {
           onDocumentUpdate(doc);
           patch(job.key, { doc, state: doc.processing_status === 'uploading' ? 'uploading' : 'processing' });
-        });
-        patch(job.key, { doc: final, state: final.processing_status === 'failed' ? 'error' : 'done', error: final.processing_error || undefined });
+        };
+        const final = job.doc
+          ? await api.finishProcessing(job.doc.id, update)
+          : await api.uploadDocument(job.file, workspaceId, update);
+        patch(job.key, { doc: final, state: final.processing_status === 'failed' ? 'error' : 'done', error: final.processing_status === "failed" ? indexingMessage(final.processing_error) : undefined });
       } catch (e: any) {
         patch(job.key, { state: 'error', error: e?.message || 'Upload failed' });
       }
@@ -89,7 +93,7 @@ export const DocumentUploadModal: React.FC<Props> = ({ isOpen, onClose, workspac
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
               <div>
-                <h2 className="font-semibold">Upload documents</h2>
+                <h2 className="font-semibold">Upload &amp; indexing</h2><p className="text-sm mt-2">Give your next answer a source.</p>
                 <p className="text-xs text-muted mt-0.5">Adding to {workspaceName || 'your workspace'}</p>
               </div>
               <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-md text-muted hover:text-white hover:bg-white/10"><X className="w-4 h-4" /></button>
@@ -140,6 +144,12 @@ export const DocumentUploadModal: React.FC<Props> = ({ isOpen, onClose, workspac
                           <div className="h-full bg-accent transition-all duration-500" style={{ width: `${Math.round(((j.doc.chunks_embedded || 0) / j.doc.chunks_total) * 100)}%` }} />
                         </div>
                       ) : null}
+                      {j.state === 'processing' && j.doc?.retry_at && (
+                        <p role="status" className="mt-2 text-xs text-muted">
+                          {j.doc.chunks_embedded} of {j.doc.chunks_total} passages indexed. Waiting for Gemini’s rate limit to reset.
+                          Resumes automatically at {new Date(j.doc.retry_at).toLocaleTimeString()}. Keep DocuMind open.
+                        </p>
+                      )}
                       {j.state === 'error' && (
                         <p className="mt-1.5 text-xs text-danger flex gap-1.5"><AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" />{j.error}</p>
                       )}

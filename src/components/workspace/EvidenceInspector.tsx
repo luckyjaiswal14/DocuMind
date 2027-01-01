@@ -25,7 +25,7 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
 }) => {
   if (!selectedMessage || selectedMessage.role !== 'assistant') {
     return (
-      <div className="h-full flex flex-col items-center justify-center p-6 text-center text-white/40 bg-[#0a0a0a]">
+      <div className="h-full flex flex-col items-center justify-center p-6 text-center text-white/40 bg-surface">
         <ShieldCheck className="w-12 h-12 text-white/20 mb-3" />
         <div className="text-sm font-bold text-white uppercase tracking-wider">Evidence Inspector</div>
         <p className="text-xs text-white/50 mt-1 max-w-xs font-body leading-relaxed">
@@ -38,11 +38,11 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
   const { verification, citations, calculations, conflicts, evidenceStrength } = selectedMessage;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[#0a0a0a]">
+    <div className="h-full flex flex-col overflow-hidden bg-surface">
       {/* Inspector Header */}
-      <div className="p-4 border-b border-white/10 flex items-center justify-between bg-[#080808]">
+      <div className="p-4 border-b border-white/10 flex items-center justify-between bg-surface">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-[#F27D26]" />
+          <ShieldCheck className="w-4 h-4 text-accent" />
           <h3 className="font-bold text-[10px] uppercase tracking-[0.2em] text-white">
             EVIDENCE AUDIT
           </h3>
@@ -78,9 +78,9 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
       <div className="flex-1 overflow-y-auto p-4 space-y-5">
         {/* Verification Summary */}
         {verification && (
-          <div className="p-3.5 rounded-xl bg-[#121212] border border-white/10 text-xs text-white/80">
+          <div className="p-3.5 rounded-xl bg-surface border border-white/10 text-xs text-white/80">
             <div className="font-bold text-white mb-1.5 flex items-center gap-1.5 text-[10px] uppercase tracking-wider">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#F27D26]" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
               <span>Grounding Summary</span>
             </div>
             <p className="text-[11px] text-white/60 leading-relaxed font-body">{verification.explanation}</p>
@@ -112,15 +112,15 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
 
         {/* Deterministic Arithmetic Breakout */}
         {calculations && calculations.length > 0 && (
-          <div className="p-3.5 rounded-xl bg-[#14100c] border border-[#F27D26]/40 space-y-2">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F27D26]">
+          <div className="p-3.5 rounded-xl bg-raised-2 border border-accent/40 space-y-2">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-accent">
               <Calculator className="w-3.5 h-3.5" />
               <span>Deterministic Arithmetic Check</span>
             </div>
             {calculations.map((calc, idx) => (
               <div key={idx} className="p-2.5 rounded-lg bg-black/60 border border-white/10 text-xs">
                 <div className="font-mono text-white/90 text-[11px] font-semibold">
-                  {calc.expression} = <span className="text-[#F27D26] font-bold">{calc.calculatedResult}</span>
+                  {calc.expression} = <span className="text-accent font-bold">{calc.calculatedResult}</span>
                 </div>
                 <div className="text-[10px] text-white/50 mt-1 flex items-center justify-between font-mono">
                   <span className="truncate max-w-[160px]">{calc.originalEvidence}</span>
@@ -131,7 +131,7 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
                       const [source]=matches;
                       onNavigateToPage(source.document_id,source.page_number,source);
                     }}
-                    className="text-[#F27D26] hover:underline flex items-center gap-1 font-bold uppercase"
+                    className="text-accent hover:underline flex items-center gap-1 font-bold uppercase"
                   >
                     <span>View</span>
                     <ExternalLink className="w-3 h-3" />
@@ -154,7 +154,7 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
                   key={idx}
                   className={`p-3 rounded-xl border text-xs ${
                     claim.isSupported
-                      ? 'bg-[#121212] border-white/10'
+                      ? 'bg-surface border-white/10'
                       : 'bg-rose-950/30 border-rose-500/40'
                   }`}
                 >
@@ -174,7 +174,7 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
                         </div>
                       )}
                       {claim.documentName && (
-                        <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#F27D26] font-mono">
+                        <div className="mt-1.5 flex items-center justify-between text-[10px] text-accent font-mono">
                           <span className="truncate max-w-[180px]">
                             {claim.documentName} · p.{claim.pageNumber}
                           </span>
@@ -210,11 +210,11 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
               {citations.map((cite) => (
                 <div
                   key={cite.id}
-                  className="p-3 rounded-xl bg-[#121212] border border-white/10 hover:border-[#F27D26]/40 transition-colors"
+                  className="p-3 rounded-xl bg-surface border border-white/10 hover:border-accent/40 transition-colors"
                 >
                   <div className="flex items-center justify-between text-xs font-bold text-white uppercase tracking-wide">
                     <div className="flex items-center gap-1.5 truncate">
-                      <FileText className="w-3.5 h-3.5 text-[#F27D26] shrink-0" />
+                      <FileText className="w-3.5 h-3.5 text-accent shrink-0" />
                       <span className="truncate">{cite.document_name}</span>
                     </div>
                     <span className="text-[10px] text-white/40 font-mono shrink-0">
@@ -234,7 +234,7 @@ export const EvidenceInspector: React.FC<EvidenceInspectorProps> = ({
                     )}
                     <button
                       onClick={() => onNavigateToPage(cite.document_id, cite.page_number, cite)}
-                      className="text-[#F27D26] hover:underline font-bold uppercase tracking-wider flex items-center gap-1 ml-auto"
+                      className="text-accent hover:underline font-bold uppercase tracking-wider flex items-center gap-1 ml-auto"
                     >
                       <span>Open in Reader</span>
                       <ExternalLink className="w-3 h-3" />

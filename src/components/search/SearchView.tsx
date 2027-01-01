@@ -44,8 +44,8 @@ export const SearchView: React.FC<Props> = ({ workspace, documents, initialQuery
     <div className="flex-1 overflow-y-auto">
       <div className="max-w-3xl mx-auto p-5 md:p-8 space-y-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Search</h1>
-          <p className="text-sm text-muted mt-1">Find passages across {workspace?.name || 'your workspace'} by meaning and by keyword.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Passage search</h1>
+          <p className="text-sm text-muted mt-1">Find the line that backs it up. Search the versions you can access.</p>
         </div>
         <select aria-label="Search scope" className="bg-raised rounded-md p-2 max-w-full" value={scope} onChange={e=>{setScope(e.target.value);setHits(null)}}>
         <option value="">All ready versions</option>{documents.filter(d=>d.processing_status==='ready').map(d=><option value={d.id} key={d.id}>{d.name} · v{d.revision} · {d.collection}</option>)}</select>

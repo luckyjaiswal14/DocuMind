@@ -20,8 +20,10 @@ vi.mock('../server/gemini', () => ({
           executiveSummary: 'Review deadline',
           keyTakeaways: ['Review'],
           keyTopics: ['SOP'],
+          structure:[{heading:'Review',summary:'Deadline',sourceKey:'P1'}],
+          majorFindings:[{finding:'Review deadline',sourceKey:'P1'}],
           entities: [],
-          questions: [{ options: ['5', '10'], correctAnswerIndex: 0 }],
+          questions: [{question:'How many days?',options: ['5', '10','15','20'], explanation:'Five days.',sourceKey:'P1', correctAnswerIndex: 0 }],
           similarities: ['deadline'],
           differences: ['days'],
           synthesis: 'Changed deadline',
@@ -126,6 +128,10 @@ function adapter(user: string) {
         },
         eq(k, v) {
           where.push(col(k) + '=' + param(v));
+          return q;
+        },
+        contains(k, v) {
+          where.push(col(k) + ' @> ' + param(v) + '::uuid[]');
           return q;
         },
         gte(k, v) {
@@ -274,7 +280,7 @@ describe.runIf(!!process.env.PRIVATE_E2E)('private browser workflow', () => {
       await page.goto(base + '/#signin');
       await page.locator('#email').fill('owner@example.test');
       await page.locator('#password').fill('only-a-fixture');
-      await click('Sign in');
+      await click('Sign in with email');
       await click('Evidence & review');
       await page.locator('.controls input[type=date]').fill('2025-01-01');
       await page
@@ -293,6 +299,20 @@ describe.runIf(!!process.env.PRIVATE_E2E)('private browser workflow', () => {
       await click('Add version');
       await page.getByText('revised.pdf · v2', { exact: true }).waitFor();
       await page.getByText(/Version indexed/).waitFor();
+      await click('Documents');
+      const library = page.locator('li').filter({ hasText: 'revised.pdf' });
+      for (const tool of ['Summary', 'Quiz', 'Insights']) {
+        await library.getByRole('button', { name: tool, exact: true }).first().click();
+        if (tool === 'Quiz') await page.getByText('5', { exact: true }).click();
+        await click('Open page 1');
+        const source = page.getByRole('dialog', { name: 'Source page' });
+        await source.getByText(/Matching PDF text blocks/).waitFor();
+        expect(await source.locator('mark').textContent()).toContain('5 business days');
+        await click('Back to analysis');
+        await click('Close');
+      }
+      await click('Overview');
+      await click('Evidence & review');
       page.on('dialog', (d) => d.accept());
       const ws = (await db.query<any>('select id from workspaces')).rows[0].id;
       const record = (await db.query<any>('select record_id from documents limit 1')).rows[0].record_id;
@@ -309,6 +329,7 @@ describe.runIf(!!process.env.PRIVATE_E2E)('private browser workflow', () => {
           .status,
       ).toBe(400);
       await page.locator('.controls article').filter({ hasText: 'prior.txt' }).getByText('Supersede').click();
+      await click('Confirm supersede');
       await page.getByText('Version updated.').waitFor();
       await click('Compare');
       await click('Compare and save');
@@ -378,6 +399,7 @@ describe.runIf(!!process.env.PRIVATE_E2E)('private browser workflow', () => {
       await page.screenshot({ path: 'docs/private-mobile.png' });
       await click('Versions');
       await page.locator('.controls article').filter({ hasText: 'revised.pdf' }).getByText('Revoke').click();
+      await click('Confirm revoke');
       await page.getByText('Version updated.').waitFor();
       expect((await (await call(search)).json()).hits.some((h) => h.document_id === version)).toBe(false);
       expect((await (adapter(uid) as any).from('analysis_runs').select('*')).data).toHaveLength(0);
@@ -392,6 +414,36 @@ describe.runIf(!!process.env.PRIVATE_E2E)('private browser workflow', () => {
         ]) {
           expect([403, 404], path).toContain((await call(path, actor)).status);
         }
+
+      // The modal must resume the stored document, even with an old, truncated provider error.
+      await page.setViewportSize({width:1380,height:900});
+      let uploads = 0;
+      const processed: string[] = [];
+      page.on('request', req => {
+        if (req.url().endsWith('/documents/upload-url')) uploads++;
+      });
+      await page.route('**/api/documents/*/process', async route => {
+        const url = route.request().url();
+        processed.push(url);
+        const document = {id:url.split('/').at(-2), workspace_id:ws, name:'quota.txt',
+          processing_status:'failed', processing_error:'{"error":{"code":429,"message":"You exceeded your current quota'};
+        if (processed.length === 1) return route.fulfill({json:{document,more:false}});
+        if (processed.length === 2) return route.fulfill({json:{
+          document:{...document,processing_status:'embedding',processing_error:null,chunks_total:20,chunks_embedded:16,retry_at:new Date(Date.now()+1200).toISOString()},
+          more:true,retryAfterMs:1200
+        }});
+        await route.continue();
+      });
+      await click('Upload files');
+      const modal = page.getByRole('dialog',{name:'Upload documents'});
+      await modal.locator('input[type=file]').setInputFiles({name:'quota.txt', mimeType:'text/plain',buffer:Buffer.from('This test document should be uploaded only once.')});
+      await modal.getByText(/Gemini reached its indexing limit/).waitFor();
+      await modal.getByRole('button',{name:'Retry'}).click();
+      await modal.getByText(/16 of 20 passages indexed/).waitFor();
+      await modal.getByText('Ready',{exact:true}).waitFor();
+      expect(uploads).toBe(1);
+      expect(processed).toHaveLength(3);
+      expect(new Set(processed).size).toBe(1);
     } catch (e) {
       console.log((await page.locator('body').innerText()).slice(-750));
       throw e;

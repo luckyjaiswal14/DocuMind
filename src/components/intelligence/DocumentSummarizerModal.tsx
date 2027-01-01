@@ -1,3 +1,4 @@
+import { StudySource } from './StudySource';
 import React, { useState, useEffect } from 'react';
 import {
   FileText,
@@ -57,11 +58,11 @@ export const DocumentSummarizerModal: React.FC<DocumentSummarizerModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-[#0e0e0e] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-surface border border-white/15 shadow-2xl flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-[#080808]">
+        <div className="p-4 border-b border-white/10 flex items-center justify-between bg-surface">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#F27D26]" />
+            <Sparkles className="w-4 h-4 text-accent" />
             <div>
               <h3 className="font-bold text-xs uppercase tracking-wider text-white">Executive Document Summary</h3>
               <div className="text-[10px] text-white/50 truncate max-w-md font-body">{document.name}</div>
@@ -90,14 +91,15 @@ export const DocumentSummarizerModal: React.FC<DocumentSummarizerModalProps> = (
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {isLoading ? (
             <div className="py-16 text-center text-white/40 text-xs space-y-3">
-              <div className="w-8 h-8 border-2 border-[#F27D26] border-t-transparent rounded-full animate-spin mx-auto" />
+              <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin mx-auto" />
               <div className="font-bold uppercase tracking-wider text-[10px]">Generating grounded summary from document excerpts...</div>
             </div>
           ) : summary ? (
             <div className="space-y-6">
+              <p className="text-xs text-white/60">Based on selected passages from this document.</p>
               {/* Executive Summary */}
-              <div className="p-4 rounded-xl bg-[#141414] border border-white/15 space-y-2">
-                <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#F27D26] flex items-center gap-1.5">
+              <div className="p-4 rounded-xl bg-surface border border-white/15 space-y-2">
+                <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-accent flex items-center gap-1.5">
                   <FileText className="w-3.5 h-3.5" />
                   <span>Executive Overview</span>
                 </div>
@@ -117,9 +119,9 @@ export const DocumentSummarizerModal: React.FC<DocumentSummarizerModalProps> = (
                     {summary.keyTakeaways.map((item, idx) => (
                       <div
                         key={idx}
-                        className="p-3 rounded-xl bg-[#121212] border border-white/10 text-xs text-white/70 flex items-start gap-2.5 font-body"
+                        className="p-3 rounded-xl bg-surface border border-white/10 text-xs text-white/70 flex items-start gap-2.5 font-body"
                       >
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#F27D26] shrink-0 mt-1.5" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0 mt-1.5" />
                         <span>{item}</span>
                       </div>
                     ))}
@@ -131,16 +133,16 @@ export const DocumentSummarizerModal: React.FC<DocumentSummarizerModalProps> = (
               {summary.actionItems && summary.actionItems.length > 0 && (
                 <div className="space-y-2">
                   <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/50 flex items-center gap-1.5">
-                    <ListTodo className="w-3.5 h-3.5 text-[#F27D26]" />
+                    <ListTodo className="w-3.5 h-3.5 text-accent" />
                     <span>Key Action Items & Requirements</span>
                   </div>
                   <div className="grid grid-cols-1 gap-2">
                     {summary.actionItems.map((action, idx) => (
                       <div
                         key={idx}
-                        className="p-3 rounded-xl bg-[#141414] border border-white/10 text-xs text-white/80 flex items-start gap-2.5 font-body"
+                        className="p-3 rounded-xl bg-surface border border-white/10 text-xs text-white/80 flex items-start gap-2.5 font-body"
                       >
-                        <span className="text-[#F27D26] font-mono text-[10px] font-bold">#{idx + 1}</span>
+                        <span className="text-accent font-mono text-[10px] font-bold">#{idx + 1}</span>
                         <span>{action}</span>
                       </div>
                     ))}
@@ -155,12 +157,13 @@ export const DocumentSummarizerModal: React.FC<DocumentSummarizerModalProps> = (
                     <Layers className="w-3.5 h-3.5 text-white" />
                     <span>Document Outline</span>
                   </div>
-                  <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#121212] overflow-hidden">
+                  <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-surface overflow-hidden">
                     {summary.structure.map((sec, idx) => (
                       <div key={idx} className="p-3.5 text-xs flex items-start justify-between gap-4">
                         <div>
                           <div className="font-bold text-white uppercase tracking-wide text-xs">{sec.heading}</div>
                           <div className="text-white/50 text-[11px] mt-0.5 font-body">{sec.summary}</div>
+                          <StudySource document={document} source={sec} />
                         </div>
                         <span className="text-[9px] font-mono font-bold text-white/40 uppercase tracking-wider shrink-0 bg-black px-2 py-0.5 rounded border border-white/10">
                           Page {sec.pageNumber}
@@ -179,7 +182,7 @@ export const DocumentSummarizerModal: React.FC<DocumentSummarizerModalProps> = (
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 border-t border-white/10 bg-[#080808] flex justify-end">
+        <div className="p-4 border-t border-white/10 bg-surface flex justify-end">
           <button
             onClick={onClose}
             className="px-5 py-2 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white text-black hover:bg-white/90 transition-colors shadow-sm"

@@ -1,3 +1,4 @@
+import { studySources, validQuizQuestion } from '../server/study';
 import { it, expect } from 'vitest';
 import { candidates, verifiedSelections } from '../server/strict';
 import { dateOnly, rateTrace } from '../server/controls';
@@ -40,3 +41,36 @@ it('retains decimal unit prices and rejects missing, mismatched and ambiguous in
 });
 it('passes each labeled comparison case', () =>
   expect(evaluate().outcomes.every((o) => o.passed)).toBe(true));
+
+it('preserves wrapped PDF quotes and their original UTF-16 offsets', () => {
+  const content = '📘 Notes. This sentence wraps\nacross lines.';
+  const chunk = {
+    ...pool[0].chunk,
+    content,
+    metadata: { ...pool[0].chunk.metadata, file_type: 'pdf' as const, end: content.length },
+  };
+  const hits = candidates([
+    { chunk, tag: 'S1', score: 1, semanticScore: 1, keywordScore: 1, citationId: 'c' },
+  ]);
+  expect(verifiedSelections(['S1.1'], hits, [{ ...pages[0], text: content }])[0].quoted_text).toBe(
+    'This sentence wraps\nacross lines.',
+  );
+});
+
+it('maps study references to original text and rejects malformed quiz choices', () => {
+  const sources = studySources('doc', [pool[0].chunk]);
+  expect(sources.lookup('P404')).toBeUndefined();
+  expect(sources.lookup('P1')).toEqual({ documentName: 'doc', pageNumber: 1, excerpt: text });
+  const item = {
+    id: '1',
+    question: 'How much?',
+    explanation: 'Price per case',
+    options: ['25.50', '26', '27', '28'],
+    correctAnswerIndex: 0,
+    sourceCitation: sources.lookup('P1')!,
+  };
+  expect(validQuizQuestion(item)).toBe(true);
+  for (const correctAnswerIndex of [-1, 1.5, 4])
+    expect(validQuizQuestion({ ...item, correctAnswerIndex })).toBe(false);
+  expect(validQuizQuestion({ ...item, options: ['a', 'b', 'c', ' A '] })).toBe(false);
+});

@@ -343,10 +343,11 @@ export function createApp() {
     if (doc.processing_status !== 'ready') throw new HttpError(409, 'This document is still processing.');
     if (req.body?.force !== true) {
       const cached = await repo.getCachedAnalysis(kind, [doc.id], doc.updated_at);
-      if (cached) return res.json({ result: cached, cached: true });
+      const entry = cached as {studyVersion?:number; value?:unknown}|null;
+      if (entry?.studyVersion===2 && entry.value) return res.json({result:entry.value,cached:true});
     }
     const result = await run(doc.name, await repo.getChunks(doc.id));
-    await repo.saveAnalysis(kind, doc.workspace_id, [doc.id], result);
+    await repo.saveAnalysis(kind, doc.workspace_id, [doc.id], {studyVersion:2,value:result});
     res.json({ result, cached: false });
   }
 

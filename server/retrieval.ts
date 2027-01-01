@@ -18,7 +18,7 @@ export interface RetrievedEvidence {
 /** Rewrites ambiguous follow-ups into standalone search queries. Falls back to the raw query. */
 export async function rewriteQuery(
   rawQuery: string,
-  history?: Array<{ role: string; content: string }>
+  history?: Array<{ role: string; content: string }>,
 ): Promise<string> {
   if (!history || history.length === 0) return rawQuery.trim();
   const words = rawQuery.trim().split(/\s+/);
@@ -27,7 +27,10 @@ export async function rewriteQuery(
   if (!isFollowUp) return rawQuery.trim();
 
   try {
-    const recent = history.slice(-4).map((h) => `${h.role.toUpperCase()}: ${h.content.slice(0, 600)}`).join('\n');
+    const recent = history
+      .slice(-4)
+      .map((h) => `${h.role.toUpperCase()}: ${h.content.slice(0, 600)}`)
+      .join('\n');
     const response = await generateContentSafe({
       model: GEMINI_MODELS.TEXT_GENERATION,
       contents: `CONVERSATION HISTORY:\n${recent}\n\nLATEST USER QUESTION:\n${rawQuery}`,
@@ -46,7 +49,26 @@ export function calculateKeywordScore(query: string, chunk: DocumentChunk): numb
   const queryLower = query.toLowerCase();
   const contentLower = chunk.content.toLowerCase();
   const headingLower = (chunk.metadata?.heading || '').toLowerCase();
-  const stopWords = new Set(['the', 'and', 'for', 'are', 'was', 'with', 'from', 'that', 'this', 'have', 'been', 'what', 'does', 'how', 'why', 'who', 'where', 'when']);
+  const stopWords = new Set([
+    'the',
+    'and',
+    'for',
+    'are',
+    'was',
+    'with',
+    'from',
+    'that',
+    'this',
+    'have',
+    'been',
+    'what',
+    'does',
+    'how',
+    'why',
+    'who',
+    'where',
+    'when',
+  ]);
 
   const rawTokens = queryLower.split(/[^a-z0-9]+/i).filter((t) => t.length >= 2);
   const contentTokens = rawTokens.filter((t) => !stopWords.has(t));
@@ -58,7 +80,9 @@ export function calculateKeywordScore(query: string, chunk: DocumentChunk): numb
   for (const token of queryTokens) {
     if (contentLower.includes(token)) {
       matched++;
-      const count = (contentLower.match(new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g')) || []).length;
+      const count = (
+        contentLower.match(new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g')) || []
+      ).length;
       frequency += Math.min(count, 5);
     }
     if (headingLower.includes(token)) matched += 1.5;
@@ -101,8 +125,9 @@ export interface RetrievalOutcome {
  * workspace and optionally to selected documents. RLS guarantees only the caller's chunks match.
  */
 export async function hybridRetrieve(repo: Repo, options: RAGSearchOptions): Promise<RetrievalOutcome> {
-  const { query, workspaceId, documentIds, topK = 6, conversationHistory } = options;
-  const effectiveQuery = await rewriteQuery(query, conversationHistory);
+  const { query, workspaceId, documentIds, topK = 8, conversationHistory } = options;
+  const chapter = query.match(/\bchapter\s+(\d{1,4})\b/i)?.[1];
+  const effectiveQuery = chapter ? query.trim() : await rewriteQuery(query, conversationHistory);
 
   let queryEmbedding: number[] | null = null;
   try {
@@ -116,7 +141,7 @@ export async function hybridRetrieve(repo: Repo, options: RAGSearchOptions): Pro
     query_text: effectiveQuery,
     match_workspace_id: workspaceId,
     filter_document_ids: documentIds && documentIds.length ? documentIds : null,
-    match_count: 14,
+    match_count: 40,
   });
   if (error) throw new Error(`Retrieval failed: ${error.message}`);
 
@@ -138,6 +163,48 @@ export async function hybridRetrieve(repo: Repo, options: RAGSearchOptions): Pro
     citationId: `cite_${r.document_id}_p${r.page_number}_c${r.chunk_index}`,
   }));
 
+  // A contents entry may rank above the chapter itself. Locate the numbered
+  // opening in the authorized document and stop before the next chapter.
+  if (chapter && scored.length && new Set(scored.map(hit => hit.chunk.document_id)).size === 1) {
+    const chunks = await repo.getChunks(scored[0].chunk.document_id);
+    const heading = (chunk: DocumentChunk) => chunk.metadata.start === 0
+      ? chunk.content.match(/^\s*(?:chapter[ \t]+)?(\d{1,4})[.:]?[ \t]*\r?\n[^\n]{2,100}\n/i)?.[1]
+      : undefined;
+    const start = chunks.findIndex(chunk => heading(chunk) === chapter);
+    if (start >= 0) {
+      const section = chunks.slice(start, start + topK);
+      const end = section.findIndex((chunk, i) => i > 0 && !!heading(chunk));
+      const evidence = section.slice(0, end < 0 ? section.length : end).map((chunk, i) => ({
+        chunk, tag: 'S' + (i + 1), citationId: 'cite_' + chunk.id,
+        score: 1, keywordScore: 1, semanticScore: 0,
+      }));
+      const overview = /^(?:what (?:is there in|is in|is|does)|summari[sz]e|explain) chapter \d+(?: about| cover| discuss)?[?.!]*$/i.test(query.trim());
+      return { evidence, effectiveQuery: overview
+        ? 'The supplied passages are from chapter ' + chapter + '. Which complete sentences explain its main lesson and an example?'
+        : effectiveQuery, usedVectorSearch: queryEmbedding !== null };
+    }
+  }
+
+  // Boost distinctive question words near page headings, even when a full-sentence
+  // websearch query has no exact match. Never admit rows outside the scoped RPC.
+  const terms = [...new Set(effectiveQuery.toLowerCase().match(/[\p{L}\d]+/gu) || [])].filter(
+    (term) =>
+      term.length > 2 &&
+      !/^(who|what|where|when|how|why|does|did|the|are|was|and|for|his|her|this|that|from|author|book|about|with)$/.test(
+        term,
+      ),
+  );
+  if (terms.length) {
+    for (const hit of scored) {
+      const words: string[] = hit.chunk.content.toLowerCase().match(/[\p{L}\d]+/gu) || [];
+      const coverage =
+        terms.reduce((sum, term) => {
+          const pos = words.indexOf(term);
+          return sum + (pos < 0 ? 0 : pos < 12 && hit.chunk.metadata.start === 0 ? 2 : 1);
+        }, 0) / terms.length;
+      hit.score += 0.13 * coverage;
+    }
+  }
   const evidence = diversify(scored, topK).map((e, i) => ({ ...e, tag: `S${i + 1}` }));
   return { evidence, effectiveQuery, usedVectorSearch: queryEmbedding !== null };
 }

@@ -1,3 +1,4 @@
+import { indexingMessage } from '../../lib/indexing';
 import React from 'react';
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import type { DocumentItem, ProcessingStatus } from '../../types';
@@ -20,7 +21,7 @@ export const StatusBadge: React.FC<{ doc: Pick<DocumentItem, 'processing_status'
   const pct = doc.chunks_total ? Math.round(((doc.chunks_embedded || 0) / doc.chunks_total) * 100) : null;
   return (
     <span
-      title={s === 'failed' ? doc.processing_error || 'Processing failed' : undefined}
+      title={s === 'failed' ? indexingMessage(doc.processing_error) : undefined}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium border',
         s === 'ready' && 'text-success border-success/30 bg-success/10',
