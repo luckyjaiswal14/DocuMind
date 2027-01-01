@@ -19,8 +19,8 @@ let failed = false;
 const fail = (m) => { failed = true; bad(m); };
 const get = (...names) => names.map((n) => process.env[n]?.trim()).find(Boolean);
 
-const url = get('SUPABASE_URL', 'VITE_SUPABASE_URL');
-const anon = get('SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY');
+const url = get('VITE_SUPABASE_URL', 'SUPABASE_URL');
+const anon = get('VITE_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY');
 const viteUrl = get('VITE_SUPABASE_URL');
 const viteAnon = get('VITE_SUPABASE_ANON_KEY');
 const gem = get('GEMINI_API_KEY');

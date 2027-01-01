@@ -13,10 +13,10 @@ function env(...names: string[]): string | undefined {
 
 export const config = {
   get supabaseUrl() {
-    return env('SUPABASE_URL', 'VITE_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
+    return env('VITE_SUPABASE_URL', 'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
   },
   get supabaseAnonKey() {
-    return env('SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY');
+    return env('VITE_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY');
   },
   get geminiApiKey() {
     return env('GEMINI_API_KEY');

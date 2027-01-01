@@ -49,7 +49,7 @@ For a new Supabase project, apply the five [SQL migrations](supabase/migrations)
 | `VITE_SUPABASE_URL` | Browser and server | Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | Browser and server | Public client key for the same project |
 | `GEMINI_API_KEY` | Server only | Embeddings, answers and document analysis |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Optional server overrides | Keep aligned with the browser project or omit both lines. |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Optional fallbacks | The Vite pair takes precedence so the client and API use the same project. |
 | `GEMINI_TEXT_MODEL`, `GEMINI_TEXT_FALLBACK_MODELS` | Optional server settings | Primary text model and comma-separated fallbacks |
 | `GEMINI_EMBEDDING_MODEL` | Optional server setting | Must produce 768-dimensional vectors. Reindex before switching embedding models. |
 | `ENABLE_LLM_VERIFICATION` | Optional server setting | Set to `true` for additional model-based verification. |
