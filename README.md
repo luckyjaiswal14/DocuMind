@@ -11,10 +11,6 @@
 
 DocuMind lets users upload documents, search exact passages, ask grounded questions, study key information and compare dated versions. Answers are tied to source documents, page locations and verifiable text offsets rather than presented as unsupported chat output.
 
-<p align="center">
-  <img src="docs/assets/screenshots/auth1360.png" alt="DocuMind sign-in screen" width="900">
-</p>
-
 ---
 
 ## What DocuMind Provides
