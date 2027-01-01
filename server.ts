@@ -24,7 +24,7 @@ async function start() {
     const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
     app.use(vite.middlewares);
   }
-  app.listen(port, () => console.log(`DocuMind dev server: http://localhost:${port}`));
+  app.listen(port, '127.0.0.1', () => console.log(`DocuMind dev server: http://localhost:${port}`));
 }
 
 start().catch((e) => {

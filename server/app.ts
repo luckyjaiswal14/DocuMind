@@ -71,9 +71,9 @@ export function createApp() {
     };
     await run('Database schema (migrations applied)', async () => {
       const a = await repo.db.from('analysis_runs').select('id', { head: true, count: 'exact' });
-      if (a.error) throw new Error(`${a.error.message}. Run both SQL migrations.`);
-      const d = await repo.db.from('documents').select('lock_until, chunks_total, chunks_embedded').limit(1);
-      if (d.error) throw new Error(`${d.error.message}. Run supabase/migrations/20261213_documind_v2_vercel.sql.`);
+      if (a.error) throw new Error(`${a.error.message}. Apply the project migrations in order.`);
+      const d = await repo.db.from('documents').select('lock_until, chunks_total, chunks_embedded, record_id, revoked_at, content_sha256').limit(1);
+      if (d.error) throw new Error(`${d.error.message}. Apply the project migrations in order.`);
       const r = await repo.db.rpc('match_document_chunks', {
         query_embedding: null, query_text: 'x', match_workspace_id: crypto.randomUUID(), filter_document_ids: null, match_count: 1,
       });

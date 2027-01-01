@@ -20,6 +20,7 @@ function fakeRepo(initial: Partial<any> = {}, storage: { blob: Blob | null; erro
   };
   const state = { pages: [] as any[], chunks: [] as any[], locked: false, releases: 0 };
   const repo: any = {
+    downloadForProcessing: async () => ({data:storage.blob,error:storage.blob?null:{message:storage.error}}),
     db: { storage: { from: () => ({ download: async () => (storage.blob ? { data: storage.blob, error: null } : { data: null, error: { message: storage.error ?? 'Object not found' } }) }) } },
     requireDocument: async () => ({ ...doc }),
     claimProcessing: async () => { if (state.locked) return false; state.locked = true; return true; },

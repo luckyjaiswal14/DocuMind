@@ -2,8 +2,7 @@
 
 Time needed: about 20 minutes. You need a Supabase project, a Google AI (Gemini) API key and a Vercel account.
 
-> Nothing in this guide has been executed against your accounts by the author. Follow it in order and use the
-> verification checklist at the end to confirm each piece works.
+> The configured project has already been migrated. See [the integration report](BUILD.md). These instructions cover a fresh project.
 
 ## 1. Supabase
 
@@ -11,7 +10,7 @@ Time needed: about 20 minutes. You need a Supabase project, a Google AI (Gemini)
    (Project Settings → API). You do **not** need the service-role key; do not add it anywhere.
 2. Apply the migrations **in order**. Either:
    - SQL Editor → paste and run `supabase/migrations/20260902_init_documind_schema.sql`, then
-     `supabase/migrations/20261213_documind_v2_vercel.sql`, then `supabase/migrations/20261231_provenance.sql`, then `supabase/migrations/20270101_controls.sql`; or
+     `supabase/migrations/20261213_documind_v2_vercel.sql`, then `supabase/migrations/20261231_provenance.sql`, then `supabase/migrations/20270101_controls.sql`, then `supabase/migrations/20270102_signed_reads.sql`; or
    - `supabase link --project-ref <ref> && supabase db push` (Supabase CLI).
 
    Apply each migration once in order. Reapplying older policies after the controls migration can undo access restrictions. Required extensions (`vector`, `pg_trgm`) are enabled by the first file.

@@ -63,7 +63,7 @@ function adapter(user: string) {
         download: async (path) => ({
           data: files.get(path) ? new Blob([new Uint8Array(files.get(path)!)]) : null,
         }),
-        createSignedUrl: async (path) => ({ data: { signedUrl: 'https://fixture.invalid/files/' + path } }),
+        createSignedUrl: async (path) => ({ data: { signedUrl: 'data:application/pdf;base64,' + files.get(path)!.toString('base64') } }),
       }),
     },
     rpc: async (name, args) =>

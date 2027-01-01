@@ -205,7 +205,7 @@ it('locks source identity and rejects duplicates in a workspace', async () => {
 });
 
 describe('controlled workspace upgrade', () => {
-  const controls = read('20270101_controls.sql');
+  const controls = read('20270101_controls.sql')+read('20270102_signed_reads.sql');
   let run: string;
   it('upgrades populated workspaces twice and limits original file access', async () => {
     await db.exec(controls);
@@ -230,6 +230,9 @@ describe('controlled workspace upgrade', () => {
   });
   it('allows requester reads and submissions, denies decisions and lifecycle edits', async () => {
     await as(B, async () => {
+      await db.exec("set storage.operation='object.get_authenticated'")
+      expect((await db.query('select * from storage.objects')).rows).toHaveLength(0)
+      await db.exec("set storage.operation='object.sign'")
       expect((await db.query('select * from storage.objects')).rows).toHaveLength(1);
       await expect(
         db.exec(

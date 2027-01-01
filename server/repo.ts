@@ -196,6 +196,14 @@ export class Repo {
     await this.db.from('documents').update({ lock_until: null }).eq('id', id);
   }
 
+  async downloadForProcessing(path: string) {
+    const {data,error}=await this.db.storage.from(config.storageBucket).createSignedUrl(path,45)
+    if(error || !data) return {data:null,error}
+    const response=await fetch(data.signedUrl,{cache:'no-store',signal:AbortSignal.timeout(25000)})
+    if(!response.ok)return {data:null,error:{message:'Storage returned '+response.status}}
+    return {data:await response.blob(),error:null}
+  }
+
   async deleteDocument(id: string): Promise<void> {
     const doc = await this.requireDocument(id);
     if (doc.file_path) await this.db.storage.from(config.storageBucket).remove([doc.file_path]);

@@ -141,7 +141,7 @@ export const api = {
 
     const { error } = await supabase.storage
       .from('documents')
-      .uploadToSignedUrl(upload.path, upload.token, file, { contentType: contentTypeFor(file) });
+      .uploadToSignedUrl(upload.path, upload.token, file, { contentType: contentTypeFor(file),cacheControl:"0" });
     if (error) {
       await api.deleteDocument(document.id).catch(() => undefined);
       throw new ApiError(0, `Upload failed: ${error.message}`);

@@ -50,9 +50,11 @@ if (url && anon) {
     } else fail(`Supabase answered ${r.status}. Check the URL and anon key belong to the same project.`);
   } catch (e) { fail(`Cannot reach Supabase: ${e.message}`); }
   try {
-    const r = await fetch(`${url.replace(/\/$/, '')}/rest/v1/analysis_runs?select=id&limit=1`, { headers: { apikey: anon, Authorization: `Bearer ${anon}` }, signal: timeout(10000) });
-    if (r.status === 404 || (await r.clone().text()).includes('PGRST205')) fail('Database tables not found. Run the migrations in supabase/migrations/ in order.');
-    else ok('Database schema present (v2 table analysis_runs found)');
+    for (const endpoint of ['analysis_runs?select=id','documents?select=record_id,content_sha256,revoked_at','evidence_runs?select=id','review_events?select=id']) {
+      const r = await fetch(`${url.replace(/\/$/, '')}/rest/v1/${endpoint}&limit=0`, { headers: {apikey: anon}, signal: timeout(10000) });
+      if (!r.ok) {fail(`Schema check failed for ${endpoint.split('?')[0]} (HTTP ${r.status}). Verify migrations and grants.`);break;}
+      ok(`Schema reachable — ${endpoint.split('?')[0]}`);
+    }
   } catch (e) { fail(`Schema check failed: ${e.message}`); }
 }
 
@@ -60,7 +62,7 @@ if (url && anon) {
 if (gem) {
   try {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': gem }, signal: timeout(15000) });
-    if (!r.ok) fail(`Gemini rejected the key (${r.status}): ${(await r.text()).slice(0, 160)}`);
+    if (!r.ok) fail(`Gemini rejected the key (${r.status})`);
     else {
       ok('Gemini key accepted');
       const models = (await r.json()).models || [];

@@ -41,7 +41,7 @@ export async function processDocument(repo: Repo, documentId: string): Promise<P
     const needsExtraction = pageCount === 0 || !doc.chunks_total || doc.processing_status === 'uploading';
     if (needsExtraction) {
       if (!doc.file_path) throw new Error('Document has no stored file.');
-      const { data: blob, error } = await repo.db.storage.from(config.storageBucket).download(doc.file_path);
+      const { data: blob, error } = await repo.downloadForProcessing(doc.file_path);
       if (error || !blob) {
         // The browser may still be uploading (e.g. a second tab polling). Don't fail young uploads.
         const ageMs = Date.now() - new Date(doc.created_at).getTime();

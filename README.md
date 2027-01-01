@@ -1,4 +1,4 @@
-> See [the local build report](docs/BUILD.md) for tested scope and release blockers. Run `npm ci && npm run dev` and visit http://localhost:3000 for the synthetic desk. Private access requires configuration.
+> See [the live integration report](docs/BUILD.md) for tested scope and release blockers. Run `npm ci && npm run dev` and visit http://localhost:3000 for the synthetic desk. Sign in at http://localhost:3000/#signin with a confirmed email account.
 
 <div align="center">
 
@@ -124,7 +124,7 @@ Failures are never papered over: if Gemini is unavailable the user gets an error
 ## First-run checklist
 
 1. Fill in the three required values in `.env.local` (see [Configuration](#configuration)).
-2. Run all four SQL migrations in Supabase, in order.
+2. Run all five SQL migrations in Supabase, in order.
 3. `npm install`, then **`npm run doctor`**. It validates the `.env` format, reaches Supabase, checks the migrations
    created the v2 tables, validates the Gemini key and confirms the configured models exist for that key.
 4. `npm run dev`, create an account (confirm the email if Supabase asks), then open **Settings → Connection test**.
@@ -209,7 +209,7 @@ vercel.json                  Function limits, rewrites, headers
 
 ## Deployment
 
-See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). In short: apply all four migrations, set the three required environment variables in
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). In short: apply all five migrations, set the three required environment variables in
 Vercel, deploy, then walk through the verification checklist.
 
 ## Known limitations
