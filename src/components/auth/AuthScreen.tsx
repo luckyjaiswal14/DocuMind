@@ -1,3 +1,4 @@
+import { Appearance } from '../../Appearance';
 import React, { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabase';
@@ -58,13 +59,20 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
       setBusy(false);
     }
   }
+  const [available, setAvailable] = useState<Partial<Record<Provider, boolean>>>({});
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 6000);
+    // Discover providers without blocking email or adding a round trip on click.
+    void fetch(new URL('/auth/v1/settings', import.meta.env.VITE_SUPABASE_URL), {
+      headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY }, signal: controller.signal,
+    }).then(async response => {
+      if (response.ok) setAvailable((await response.json()).external || {});
+    }).catch(() => { /* Supabase can still handle direct OAuth redirects. */ })
+      .finally(() => clearTimeout(timer));
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, []);
   async function oauth(provider: Provider) {
-    const response = await fetch(import.meta.env.VITE_SUPABASE_URL.replace(/\/$/, '') + '/auth/v1/settings', {
-      headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY },
-    });
-    if (!response.ok) throw Error('Could not reach the sign-in service. Please try again.');
-    if (!(await response.json()).external?.[provider])
-      throw Error(providers[provider][0] + ' sign-in is not enabled yet. Continue with email.');
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: { redirectTo: location.origin + '/', scopes: provider === 'azure' ? 'email' : undefined },
@@ -110,7 +118,8 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
         </div>
       </section>
       <section className="access">
-        <form onSubmit={submit}>
+        <form onSubmit={submit} aria-busy={busy}>
+          <div className="access-mode"><Appearance /></div>
           <h1>
             {forgot
               ? 'Reset your password'
@@ -137,12 +146,14 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
                     type="button"
                     key={id}
                     className="provider"
+                    disabled={available[id] === false}
                     onClick={() => perform(() => oauth(id))}
                   >
                     <svg aria-hidden="true" viewBox="0 0 24 24">
                       {providers[id][1]}
                     </svg>
                     {'Continue with ' + providers[id][0]}
+                    {available[id] === false && <small>Unavailable</small>}
                   </button>
                 ))}
                 <div className="email-divider">OR USE EMAIL</div>
@@ -218,11 +229,6 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
               </div>
             )}
           </fieldset>
-          {!reset && (
-            <a href="#sample" onClick={() => performance.mark('sample-start')}>
-              Explore with synthetic demo data →
-            </a>
-          )}
         </form>
       </section>
     </main>

@@ -54,7 +54,7 @@ export default function App() {
 }
 
 function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => void }) {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const [tab, setTab] = useState<ActiveTab>('dashboard');
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -112,10 +112,12 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const started = performance.now();
     (async () => {
       try {
         const saved = localStorage.getItem(WS_KEY);
-        const boot = await api.startWorkspace(saved);
+        const boot = await api.startWorkspace(saved, session ?? undefined, controller.signal);
         if (!active) return;
         let list = boot.workspaces;
         if (list.length === 0) {
@@ -134,13 +136,16 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
           setConversations(boot.initial.conversations);
         }
         setCurrentWorkspace(selected);
+        // Local timing only. Navigation includes asset loading and session restoration.
+        performance.clearMeasures('dm-workspace');
+        performance.measure('dm-workspace', { start: started });
       } catch (e: any) {
         if (active) setBootError(e?.message || 'Could not load your workspaces.');
       } finally {
         if (active) setBooting(false);
       }
     })();
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [user?.id]);
 
   useEffect(() => {

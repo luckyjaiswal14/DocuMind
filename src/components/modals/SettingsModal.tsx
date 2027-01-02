@@ -1,3 +1,4 @@
+import { Appearance } from '../../Appearance';
 import {supabase} from '../../lib/supabase';
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -65,8 +66,9 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose, user, onSignOu
                   <div className="min-w-0"><div className="text-sm truncate">{user?.email}</div><div className="text-xs text-muted">Signed in</div></div>
                   <button onClick={onSignOut} className="inline-flex items-center gap-2 rounded-lg border border-white/15 hover:bg-white/5 text-sm px-3 py-1.5"><LogOut className="w-4 h-4" /> Sign out</button>
                 </div>
+              <label className="flex items-center gap-4 mt-4">Appearance <Appearance label="Account appearance" /></label>
               <label className="block mt-4">Workspace accent
-                <select className="ml-4 bg-raised border border-white/10 rounded-md p-2" defaultValue={localStorage.getItem('accent')||'Lilac'} onChange={e=>{
+                <select className="ml-4 bg-raised border border-white/10 rounded-md p-2" defaultValue={localStorage.getItem('accent')||'Teal'} onChange={e=>{
                   document.documentElement.dataset.accent=e.target.value;
                   localStorage.setItem('accent',e.target.value);
                   window.dispatchEvent(new Event('accent'));
@@ -84,6 +86,11 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose, user, onSignOu
 
               <section>
                 <h3 className="text-xs uppercase tracking-wider text-muted mb-2">Service status</h3>
+                {performance.getEntriesByName('dm-workspace', 'measure').map(entry => (
+                  <p key={entry.startTime} className="text-xs text-muted mb-3">
+                    Workspace data loaded in {(entry.duration / 1000).toFixed(2)} s after sign-in.
+                  </p>
+                ))}
                 <div className="rounded-lg border border-white/10 bg-raised px-4">
                   {error && <p className="py-3 text-sm text-danger">Could not reach the API.</p>}
                   {health && (

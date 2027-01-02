@@ -10,12 +10,23 @@
     <meta property="og:description" content="Ask a question. Go straight to the source." />
     <meta property="og:type" content="website" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      // Resolve appearance before the first paint, even on a slow module download.
+      const preferred = localStorage.getItem('appearance');
+      const isDark = preferred === 'Dark' || ((!preferred || preferred === 'System') && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.mode = isDark ? 'Dark' : 'Light';
+      document.documentElement.dataset.accent = localStorage.getItem('accent') || 'Teal';
+    </script>
+    <style>
+      #startup { background:#f5f2e9; color:#142d46 }
+      [data-mode="Dark"] #startup { background:#0b121b; color:#f4f2fa }
+    </style>
   </head>
   <body class="antialiased">
     <div id="root">
-      <div role="status" style="display:grid;place-content:center;min-height:100vh;text-align:center;font:16px system-ui;background:#171324;color:#eee9ff">
+      <div id="startup" role="status" style="display:grid;place-content:center;min-height:100vh;text-align:center;font:16px system-ui">
         <strong>Loading DocuMind…</strong>
-        <button id="startup-retry" hidden style="margin-top:16px;padding:10px;background:#d3bfff;color:#171324;border:0;border-radius:6px">Retry</button>
+        <button id="startup-retry" hidden style="margin-top:16px;padding:10px;background:#146b71;color:white;border:0;border-radius:6px">Retry</button>
       </div>
     </div>
     <script>

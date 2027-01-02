@@ -1,3 +1,4 @@
+import { Appearance } from '../../Appearance';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, LogOut, Menu, Search, Settings, Upload, User as UserIcon } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
@@ -45,14 +46,11 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, []);
 
-  const [theme, setTheme] = useState(() =>
-    typeof window === 'undefined' ? 'Light' : localStorage.getItem('appearance') || 'Light',
-  );
   const [accent, setAccent] = useState(() =>
-    typeof window === 'undefined' ? 'Lilac' : localStorage.getItem('accent') || 'Lilac',
+    typeof window === 'undefined' ? 'Teal' : localStorage.getItem('accent') || 'Teal',
   );
   useEffect(() => {
-    const sync = () => setAccent(localStorage.getItem('accent') || 'Lilac');
+    const sync = () => setAccent(localStorage.getItem('accent') || 'Teal');
     window.addEventListener('accent', sync);
     return () => window.removeEventListener('accent', sync);
   }, []);
@@ -136,20 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           ))}
         </div>
-        <select
-          aria-label="Appearance"
-          className="bg-surface rounded-md border border-white/10 text-sm px-1 py-1.5"
-          value={theme}
-          onChange={(e) => {
-            setTheme(e.target.value);
-            localStorage.setItem('appearance', e.target.value);
-            window.dispatchEvent(new Event('appearance'));
-          }}
-        >
-          <option>Light</option>
-          <option>Dark</option>
-          <option>System</option>
-        </select>
+        <Appearance />
         <button
           onClick={onUpload}
           disabled={!canUpload}

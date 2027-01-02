@@ -1,3 +1,4 @@
+import type { Session } from '@supabase/supabase-js';
 import type {
   ActivityItem,
   Conversation,
@@ -25,8 +26,10 @@ export class ApiError extends Error {
 
 let refreshing: ReturnType<typeof supabase.auth.refreshSession> | undefined;
 
-async function authenticatedFetch(url: string, init: RequestInit) {
-  const { data: { session } } = await supabase.auth.getSession();
+async function authenticatedFetch(url: string, init: RequestInit, restored?: Session) {
+  // AuthProvider has just restored this session. Avoid reacquiring the shared
+  // browser auth lock on first paint. Retries always consult the current session.
+  const session = restored ?? (await supabase.auth.getSession()).data.session;
   const send = (token?: string) => {
     const headers = new Headers(init.headers);
     if (token) headers.set('Authorization', 'Bearer ' + token);
@@ -59,7 +62,7 @@ async function readError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, message);
 }
 
-export async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T = any>(path: string, init: RequestInit = {}, restored?: Session): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   if (init.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   // Keep writes and model jobs single-shot. Only navigation reads can be replayed.
@@ -94,7 +97,7 @@ export async function request<T = any>(path: string, init: RequestInit = {}): Pr
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       });
       const res = await Promise.race([
-        authenticatedFetch(`/api${path}`, { ...init, headers, signal }), cancelled,
+        authenticatedFetch(`/api${path}`, { ...init, headers, signal }, attempt === 0 ? restored : undefined), cancelled,
       ]);
       if (!res.ok) throw await readError(res);
       return await res.json() as T;
@@ -132,13 +135,13 @@ export interface ChatResult {
 
 export const api = {
   // ---- workspaces
-  async startWorkspace(saved: string | null) {
+  async startWorkspace(saved: string | null, restored?: Session, signal?: AbortSignal) {
     const params = new URLSearchParams({ initial: '1' });
     if (saved) params.set('workspaceId', saved);
     return request<{
       workspaces: Workspace[];
       initial?: { id: string; documents: DocumentItem[]; conversations: Conversation[] };
-    }>('/workspaces?' + params);
+    }>('/workspaces?' + params, { signal }, restored);
   },
   async getWorkspaces(): Promise<Workspace[]> {
     return (await request('/workspaces')).workspaces || [];

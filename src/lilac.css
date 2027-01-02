@@ -26,10 +26,10 @@
   --font-sans: 'Public Sans', system-ui, sans-serif;
   --font-display: 'Source Serif 4', Georgia, serif;
   --font-mono: 'IBM Plex Mono', monospace;
-  --base: #f7f5ef;
+  --base: #f5f2e9;
   --panel: #fff;
   --edge: #ddd9ce;
-  --fg: #122943;
+  --fg: #142d46;
   --dim: #556274;
   --lav: #eee6fd;
   --purple: #66419c;
@@ -460,4 +460,43 @@ button:not(:disabled) {
 .private [aria-current='page'] {
   background: var(--lav);
   border-left: 3px solid var(--purple);
+}
+
+/* Account controls share the same contrast and focus treatment before and after sign-in. */
+.appearance {
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 14px;
+  max-width: 100%;
+}
+.access-mode { display: flex; justify-content: flex-end; margin-bottom: 18px; }
+.gate { height: 100dvh; overflow-y: auto; }
+.cover { background: #142d46; color: #fff; }
+.cover h2, .cover .wordmark { color: #fff; }
+.cover p, .cover h2 em { color: #92e0d8; }
+.cover p:before { background: #d49a42; }
+.access .provider {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  padding: 8px 12px;
+  min-height: 48px;
+  height: auto;
+  flex-wrap: wrap;
+}
+.access .provider svg { position: static; flex-shrink: 0; }
+.access .provider:disabled { color: var(--dim); cursor: default; text-decoration: none; }
+.access .provider small { font-size: 12px; font-weight: 400; }
+.access button:focus-visible, .appearance:focus-visible, .access input:focus-visible {
+  outline: 3px solid var(--purple);
+  outline-offset: 3px;
+}
+.access fieldset { min-width: 0; }
+@media (max-width: 740px) {
+  .access-mode { margin-bottom: 10px; }
+  .access .provider { font-size: 14px; gap: 6px; }
 }
