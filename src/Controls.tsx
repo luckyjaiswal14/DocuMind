@@ -14,7 +14,7 @@ type Summary = {
   document_ids: string[];
   review_events: Event[];
 };
-type Index = { role: string; members: { member_id: string; role: string }[]; runs: Summary[] };
+type Index = { role: NonNullable<Workspace['role']>; members: { member_id: string; role: string }[]; runs: Summary[] };
 type Run = Summary & {
   stale: boolean;
   snapshot: {
@@ -34,11 +34,13 @@ export function Controls({
   initialTab="Versions",
   workspace,
   userId,
+  onRole,
   refresh,
 }: {
   initialTab?:string;
   workspace: Workspace;
   userId: string;
+  onRole: (role: Index['role']) => void;
   refresh: () => void;
 }) {
   const base = '/controls/' + workspace.id;
@@ -66,6 +68,7 @@ export function Controls({
   const reload = async () => {
     const [next, items] = await Promise.all([request<Index>(base), api.getDocuments(workspace.id)]);
     setIndex(next);
+    onRole(next.role);
     setDocs(items);
   };
   async function perform(job: () => Promise<void>) {
@@ -90,6 +93,7 @@ export function Controls({
       try {
         const data = await request<Index>(base);
         setIndex(data);
+        onRole(data.role);
         const items = await api.getDocuments(workspace.id);
         setDocs(items);
         if (source && !items.some((d) => d.id === source.doc.id)) {
@@ -182,6 +186,10 @@ export function Controls({
           onClick={() =>
             perform(async () => {
               setRun(undefined);
+              setIndex(undefined);
+              setDocs([]);
+              show(undefined);
+              dialog.current?.close();
               await reload();
               refresh();
             })
@@ -422,7 +430,7 @@ export function Controls({
                       </article>
                     ))}
                   </div>
-                  {index.role !== 'requester' && (
+                  {(index.role === 'admin' || index.role === 'reviewer') && (
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
