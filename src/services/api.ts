@@ -82,12 +82,8 @@ export async function request<T = any>(path: string, init: RequestInit = {}, res
 
   // Recover sooner from a stalled initial read without replaying a write.
   const startup = path.startsWith('/workspaces?initial=1');
-  const deadlines = startup ? [1800, 2600, 3600, 6500] : [8000, 15000];
+  const deadlines = startup ? [7500, 8500] : [8000, 15000];
   for (const [attempt, deadline] of deadlines.entries()) {
-    if (attempt && startup) {
-      // Spread out reconnections across tabs after a shared interruption.
-      await new Promise(resolve => setTimeout(resolve, 100 + Math.random() * 250));
-    }
     const timeout = AbortSignal.timeout(deadline);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     try {
@@ -97,17 +93,42 @@ export async function request<T = any>(path: string, init: RequestInit = {}, res
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       });
       // Include response decoding in the deadline. A response can stall after headers.
-      const read = async () => {
-        // A distinct last GET avoids joining a stalled identical request in another tab.
-        const recovery = startup && attempt === deadlines.length - 1;
-        const url = recovery ? `/api${path}&retry=${Date.now()}` : `/api${path}`;
+      const read = async (url: string, readSignal: AbortSignal) => {
         const res = await authenticatedFetch(url, {
-          ...init, headers, signal, ...(startup ? { cache: 'no-store' as const } : {}),
+          ...init, headers, signal: readSignal, ...(startup ? { cache: 'no-store' as const } : {}),
         }, attempt === 0 ? restored : undefined);
         if (!res.ok) throw await readError(res);
         return await res.json() as T;
       };
-      return await Promise.race([read(), cancelled]);
+      const url = `/api${path}`;
+      if (!startup || attempt > 0) {
+        return await Promise.race([read(startup ? url + '&retry=' + crypto.randomUUID() : url, signal), cancelled]);
+      }
+
+      // A slow first response is still useful. Allow one independent read only
+      // after the normal fast path has elapsed, and cancel the slower request.
+      const pending = new AbortController();
+      const shared = AbortSignal.any([signal, pending.signal]);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const primary = read(url, shared);
+        const delayed = new Promise<null>(resolve => {
+          timer = setTimeout(() => resolve(null), 1550 + Math.random() * 350);
+        });
+        const early = await Promise.race([primary, delayed, cancelled]);
+        if (early !== null) return early;
+        const secondary = read(url + '&retry=' + crypto.randomUUID(), shared);
+        // Access and validation errors are final even when a second read is in flight.
+        const recover = (other: Promise<T>) => (error: unknown) => {
+          if (error instanceof TypeError ||
+              (error instanceof ApiError && [502, 503, 504].includes(error.status))) return other;
+          throw error;
+        };
+        return await Promise.race([primary.catch(recover(secondary)), secondary.catch(recover(primary)), cancelled]);
+      } finally {
+        clearTimeout(timer);
+        pending.abort();
+      }
     } catch (error) {
       if (init.signal?.aborted) throw error;
       const transient = timeout.aborted || error instanceof TypeError ||
