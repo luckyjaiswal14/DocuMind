@@ -78,8 +78,13 @@ export async function request<T = any>(path: string, init: RequestInit = {}): Pr
   }
 
   // Recover sooner from a stalled initial read without replaying a write.
-  const firstDeadline = path.startsWith('/workspaces?initial=1') ? 4000 : 8000;
-  for (const deadline of [firstDeadline, 15000]) {
+  const startup = path.startsWith('/workspaces?initial=1');
+  const deadlines = startup ? [3000, 5000, 10000, 12000] : [8000, 15000];
+  for (const [attempt, deadline] of deadlines.entries()) {
+    if (attempt && startup) {
+      // Spread out reconnections across tabs after a shared interruption.
+      await new Promise(resolve => setTimeout(resolve, 150 + Math.random() * 450));
+    }
     const timeout = AbortSignal.timeout(deadline);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     try {
@@ -98,10 +103,10 @@ export async function request<T = any>(path: string, init: RequestInit = {}): Pr
       const transient = timeout.aborted || error instanceof TypeError ||
         (error instanceof ApiError && [502, 503, 504].includes(error.status));
       if (!transient) throw error;
-      if (deadline === 15000 && error instanceof ApiError) throw error;
+      if (attempt === deadlines.length - 1 && error instanceof ApiError) throw error;
     }
   }
-  throw new ApiError(0, 'The workspace took too long to respond. Please retry.');
+  throw new ApiError(0, 'The connection stalled. Check your network and retry.');
 }
 
 export const post = <T = any>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });

@@ -37,6 +37,7 @@ const WS_KEY = 'documind.currentWorkspace'; // UI preference only; data always c
 const isBusy = (d: DocumentItem) => d.processing_status !== 'ready' && d.processing_status !== 'failed';
 
 export default function App() {
+  const [attempt, retry] = useState(0);
   const { user, loading, signOut, recovery, finishRecovery } = useAuth();
 
   if (!isSupabaseConfigured) return <ConfigMissingScreen />;
@@ -49,10 +50,10 @@ export default function App() {
   }
   if (!user) return <AuthScreen />;
   if(recovery)return <AuthScreen recovery onReset={finishRecovery}/>;
-  return <Shell key={user.id} onSignOut={signOut} />;
+  return <Shell key={user.id + ":" + attempt} onRetry={() => retry(n => n + 1)} onSignOut={signOut} />;
 }
 
-function Shell({ onSignOut }: { onSignOut: () => void }) {
+function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => void }) {
   const { user } = useAuth();
   const [tab, setTab] = useState<ActiveTab>('dashboard');
   const [collapsed, setCollapsed] = useState(false);
@@ -356,10 +357,20 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   const readyDocs = useMemo(() => documents.filter((d) => d.processing_status === 'ready'), [documents]);
   const crumbs = [currentWorkspace?.name || 'DocuMind', TAB_LABEL[tab]];
 
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!booting) {
+      setSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlow(true), 3500);
+    return () => clearTimeout(timer);
+  }, [booting]);
+
   if (booting) {
     return (
       <div className="h-full flex items-center justify-center bg-ink text-muted gap-2">
-        <Loader2 className="w-5 h-5 animate-spin" /> Loading your workspace…
+        <Loader2 className="w-5 h-5 animate-spin" /> {slow ? 'Still connecting to your workspace…' : 'Loading your workspace…'}
       </div>
     );
   }
@@ -368,8 +379,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       <div className="h-full flex items-center justify-center bg-ink text-white p-6">
         <div className="max-w-md text-center space-y-3">
           <p className="text-danger text-sm" role="alert">{bootError}</p>
-          <p className="text-xs text-muted">If this is a new deployment, check that the database migrations have been applied and the server environment variables are set.</p>
-          <button onClick={() => window.location.reload()} className="rounded-lg bg-accent text-black text-sm font-medium px-4 py-2">Retry</button>
+          <button onClick={onRetry} className="rounded-lg bg-accent text-black text-sm font-medium px-4 py-2">Retry</button>
         </div>
       </div>
     );
