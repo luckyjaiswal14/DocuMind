@@ -17,12 +17,12 @@ interface Props {
 export const InsightsHub: React.FC<Props> = (p) => {
   const ready = p.documents.filter((d) => d.processing_status === 'ready');
   return (
-    <div className="flex-1 overflow-y-auto">
+    <div className="dm-insights flex-1 overflow-y-auto">
       <div className="max-w-5xl mx-auto p-5 md:p-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Insights</h1>
-            <p className="text-sm text-muted mt-1">Spot the gaps in your evidence.</p>
+            <p className="text-sm text-muted mt-1">Summarize, extract entities and test your understanding of indexed sources.</p>
           </div>
           <button onClick={p.onCompare} disabled={ready.length < 2} title={ready.length < 2 ? 'Needs two processed documents' : undefined} className="self-start inline-flex items-center gap-2 rounded-lg border border-white/15 hover:bg-white/5 disabled:opacity-40 text-sm px-4 py-2">
             <GitCompare className="w-4 h-4" /> Compare two documents

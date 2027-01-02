@@ -184,7 +184,8 @@ export function Controls({
           <small>
             {workspace.name} · {index?.role}
           </small>
-          <h1>{tab==='Runs'?'Saved runs':tab==='Reviews'?'Review queue':tab==='Compare'?'Compare releases':tab==='Access'?'Workspace settings':tab}</h1>
+          <h1>{tab==='Runs'?'Saved runs':tab==='Reviews'?'Review queue':tab==='Compare'?'Compare releases':tab==='Access'?'Workspace access':tab==='Versions'?'Version history':tab}</h1>
+          {tab==='Versions'&&<p>Inspect each release and its effective period before changing its status.</p>}
           {tab==='Runs'&&<p>Revisit the answer and its sources. We check access again before export.</p>}
           {tab==='Reviews'&&<p>Make the call. Check each claim against the evidence saved with the run.</p>}
           {tab==='Compare'&&<p>Two versions. One place to see the difference.</p>}
@@ -310,7 +311,8 @@ export function Controls({
               />
               {!visible.length && <p>No matching versions.</p>}
               {visible.map((d) => (
-                <article key={d.id}>
+                <article key={d.id} className="dm-release">
+                  <small>Uploaded {new Date(d.created_at).toLocaleString()} · {d.ends_on && d.ends_on<=today() ? 'Superseded' : d.effective_on && d.effective_on>today() ? 'Scheduled' : d.processing_status==='ready' && d.effective_on ? 'In effect' : 'Check status'}</small>
                   <h2>
                     {d.name} · v{d.revision}
                   </h2>
@@ -333,7 +335,13 @@ export function Controls({
               ))}
             </>
           )}
-          {tab === 'Compare' && (
+          {tab === 'Compare' && <>
+            <div className="dm-compare">
+              {docs.filter(d=>d.record_id===selected).sort((a,b)=>(a.revision??0)-(b.revision??0)).map(d=>
+                <article key={d.id}><small>Version {d.revision} · {d.processing_status}</small>
+                <h2>{d.name}</h2><p>{d.effective_on} → {d.ends_on||'Open'}</p>
+                {d.processing_status==='ready' && <button onClick={()=>inspect(d)}>Inspect version</button>}</article>)}
+            </div>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -358,7 +366,7 @@ export function Controls({
             >
               <label>
                 Find exact phrase across ready versions
-                <input name="phrase" defaultValue="business days" required maxLength={150} />
+                <input name="phrase" placeholder="Phrase to compare" required maxLength={150} />
               </label>
               <label>
                 Optional quantity
@@ -366,13 +374,13 @@ export function Controls({
               </label>
               <label>
                 Rate unit
-                <input name="unit" placeholder="case for USD 25 per case" />
+                <input name="unit" placeholder="Unit in the source" />
               </label>
               <button className="primary" disabled={!selected}>
                 Compare and save
               </button>
             </form>
-          )}
+          </>}
           {(tab === 'Reviews'||tab==='Runs') && (
             <>
               <h2>{tab==='Runs'?'Run history':'Needs a decision'}</h2>

@@ -46,17 +46,7 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, []);
 
-  const [accent, setAccent] = useState(() =>
-    typeof window === 'undefined' ? 'Teal' : localStorage.getItem('accent') || 'Teal',
-  );
-  useEffect(() => {
-    const sync = () => setAccent(localStorage.getItem('accent') || 'Teal');
-    window.addEventListener('accent', sync);
-    return () => window.removeEventListener('accent', sync);
-  }, []);
-  const name =
-    (user?.user_metadata?.full_name as string | undefined) || user?.email?.split('@')[0] || 'Account';
-
+  const name = (user?.user_metadata?.full_name as string | undefined) || user?.email?.split('@')[0] || 'Account';
   return (
     <header className="h-[66px] shrink-0 border-b border-white/10 bg-surface backdrop-blur flex items-center gap-3 px-3 md:px-5">
       <button
@@ -109,31 +99,6 @@ export const Header: React.FC<HeaderProps> = ({
       </form>
 
       <div className="flex items-center gap-2 ml-auto">
-        <div className="hidden xl:flex gap-2 mr-3">
-          {Object.entries({
-            Lilac: '#66419c',
-            Teal: '#167878',
-            Copper: '#b36543',
-            Emerald: '#24845b',
-            Amber: '#bb7f17',
-          }).map(([label, color]) => (
-            <button
-              key={label}
-              title={label}
-              aria-label={label + ' accent'}
-              aria-pressed={label === accent}
-              style={{ background: color, color: '#fff' }}
-              className="size-5 text-xs rounded-full"
-              onClick={() => {
-                setAccent(label);
-                localStorage.setItem('accent', label);
-                document.documentElement.dataset.accent = label;
-              }}
-            >
-              {label === accent ? '✓' : ''}
-            </button>
-          ))}
-        </div>
         <Appearance />
         <button
           onClick={onUpload}

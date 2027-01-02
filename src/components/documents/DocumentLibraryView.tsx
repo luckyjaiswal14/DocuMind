@@ -31,6 +31,7 @@ interface Props {
 }
 
 export const DocumentLibraryView: React.FC<Props> = (p) => {
+  const [order, sort] = useState('Last updated');
   const [q, setQ] = useState('');
   const [type, setType] = useState('all');
   const [status, setStatus] = useState<'all' | 'ready' | 'processing' | 'failed'>('all');
@@ -77,18 +78,21 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
       return true;
     });
     if (p.recent) list = [...list].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, p.limit ?? 12);
+    if (!p.recent) list.sort((a,b) => order === 'Name' ? a.name.localeCompare(b.name) :
+      order === 'Effective date' ? (b.effective_on || '').localeCompare(a.effective_on || '') :
+      order === 'Version' ? (b.revision || 0) - (a.revision || 0) : b.updated_at.localeCompare(a.updated_at));
     return list;
-  }, [p.documents, p.recent, p.limit, q, type, status]);
+  }, [p.documents, p.recent, p.limit, q, type, status, order]);
 
   const chip = (active: boolean) =>
     `px-3 py-1 rounded-full text-xs border transition-colors ${active ? 'bg-white text-black border-white' : 'border-white/15 text-white/60 hover:text-white hover:border-white/30'}`;
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    <div className="dm-library flex-1 overflow-y-auto">
       <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="max-w-6xl mx-auto p-5 md:p-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            {p.onVersions&&<button className="outline mb-3" onClick={p.onVersions}>Evidence &amp; review</button>}
+            {p.onVersions&&<button className="text-accent text-xs mb-2" onClick={p.onVersions}>Version history →</button>}
             <h1 className="text-2xl font-semibold tracking-tight">{p.title}</h1>
             <p className="text-sm text-muted mt-1">{p.description}</p>
           </div>
@@ -103,13 +107,16 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name" aria-label="Filter documents by name" className="w-full bg-raised border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm placeholder-white/30 focus:outline-none focus:border-accent" />
             </div>
-            <div className="flex gap-1.5" role="group" aria-label="Status filter">
+            <select className="appearance" aria-label="Sort documents" value={order} onChange={e=>sort(e.target.value)}>
+              {['Last updated','Name','Effective date','Version'].map(label=><option key={label}>{label}</option>)}
+            </select>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status filter">
               {(['all', 'ready', 'processing', 'failed'] as const).map((s) => (
                 <button key={s} onClick={() => setStatus(s)} className={chip(status === s)} aria-pressed={status === s}>{s}</button>
               ))}
             </div>
             <div className="flex gap-1.5" role="group" aria-label="Type filter">
-              {['all', 'pdf', 'docx', 'txt', 'md'].map((t) => (
+              {['all', ...new Set(p.documents.map(d=>d.file_type))].map((t) => (
                 <button key={t} onClick={() => setType(t)} className={chip(type === t)} aria-pressed={type === t}>{t}</button>
               ))}
             </div>
@@ -126,7 +133,7 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
             )}
           </div>
         ) : (
-          <ul className="grid md:grid-cols-2 gap-3">
+          <ul className="dm-rows">
             {docs.map((d) => {
               const ready = d.processing_status === 'ready';
               return (
@@ -139,6 +146,9 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
                         {formatBytes(d.file_size)} · {d.page_count || '–'} {d.page_count === 1 ? 'page' : 'pages'} · {d.word_count.toLocaleString()} words
                       </div>
                       <div className="text-xs text-muted">{d.workspace_name ? `${d.workspace_name} · ` : ''}Updated {formatDate(d.updated_at)}</div>
+                    </div>
+                    <div className="dm-version"><b>{d.revision ? 'v'+d.revision : 'Unversioned'}</b>
+                      <small>{d.effective_on ? 'Effective '+d.effective_on : 'No effective date'}{d.ends_on && ' · Ends '+d.ends_on}</small>
                     </div>
                     <StatusBadge doc={d} />
                   </div>

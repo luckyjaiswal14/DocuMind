@@ -53,11 +53,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     window.addEventListener('focus', reconcile);
-    window.addEventListener('pageshow', reconcile);
+    // Initial navigation already restores the session through INITIAL_SESSION.
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) void reconcile(); };
+    window.addEventListener('pageshow', onPageShow);
     return () => {
       active = false;
       window.removeEventListener('focus', reconcile);
-      window.removeEventListener('pageshow', reconcile);
+      window.removeEventListener('pageshow', onPageShow);
       sub.subscription.unsubscribe();
     };
   }, []);

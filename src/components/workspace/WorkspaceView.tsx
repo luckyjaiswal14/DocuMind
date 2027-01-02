@@ -97,7 +97,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // When initialSelectedDoc changes, activate single document mode on that document
   useEffect(() => {
     if (initialSelectedDoc) {
-      setSources(true);setReaderDocument(initialSelectedDoc);
+      setReference(undefined);setSources(true);setReaderDocument(initialSelectedDoc);
       setReaderPage(1);
       setRightPanelTab('reader');
       setChatScopeMode('single');
@@ -129,6 +129,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       loadMessages(localConversationId);
     } else {
       messageRequest.current++;
+      setHistoryState('ready');
       setMessages([]);
       setInspectorMessage(null);
     }
@@ -161,19 +162,24 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   }, [documents, readerDocument]);
 
+  const [historyState, setHistoryState] = useState<'loading'|'error'|'ready'>('ready');
   const messageRequest = useRef(0);
   const loadMessages = async (convId: string) => {
     const request = ++messageRequest.current;
+    setMessages([]);
+    setInspectorMessage(null);
+    setHistoryState('loading');
     try {
       const msgs = await api.getMessages(convId);
       if (request !== messageRequest.current) return;
+      setHistoryState('ready');
       setMessages(msgs);
       if (msgs.length > 0) {
         const lastAsst = msgs.slice().reverse().find((m) => m.role === 'assistant');
         if (lastAsst) setInspectorMessage(lastAsst);
       }
     } catch (err) {
-      console.error('Failed to load messages:', err);
+      if (request === messageRequest.current) setHistoryState('error');
     }
   };
 
@@ -228,6 +234,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       });
 
       messageRequest.current++;
+      setHistoryState('ready');
       setMessages((prev) => [
         ...prev.filter((m) => m.id !== tempUserMsg.id && m.id !== result.userMessage?.id && m.id !== result.message.id),
         result.userMessage || tempUserMsg,
@@ -271,11 +278,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   ];
 
   return (
-    <div className="flex-1 flex overflow-hidden w-full h-full bg-ink">
+    <div className="dm-evidence flex-1 flex overflow-hidden w-full h-full bg-ink">
       {/* ========================================================================= */}
       {/* LEFT PANEL: Documents Library & Scope Selection (w-80) */}
       {/* ========================================================================= */}
-      <div className="w-64 border-r border-white/10 bg-surface flex-col shrink-0 hidden min-[1800px]:flex">
+      <div className="w-64 border-r border-white/10 bg-surface flex-col shrink-0 hidden min-[1480px]:flex">
         {/* Panel Header */}
         <div className="p-4 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">
@@ -487,7 +494,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       {/* ========================================================================= */}
       <div className="flex-1 flex flex-col overflow-hidden bg-ink">
         {/* Chat Header Scope Bar */}
-        <button className="text-accent py-2 text-sm" onClick={()=>setSources(!sources)}>{sources?'Hide sources':'Sources'}</button>
+        <button className="text-accent py-2 text-sm" aria-expanded={sources} onClick={()=>setSources(!sources)}>{sources?'Hide sources':'Sources'}</button>
         <div className="min-h-12 border-b border-white/10 bg-surface px-3 flex flex-wrap items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <span className="text-xs font-bold uppercase tracking-wider text-white">
@@ -566,7 +573,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
         {/* Message Stream */}
         <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 space-y-6">
-          {messages.length === 0 && !streamingText && (
+          {historyState === 'loading' && <p role="status">Opening conversation…</p>}
+          {historyState === 'error' && localConversationId && <p role="alert">Conversation unavailable. <button className="text-accent" onClick={()=>loadMessages(localConversationId)}>Retry</button></p>}
+          {historyState === 'ready' && messages.length === 0 && !streamingText && (
             <div className="min-h-full flex flex-col items-center justify-center text-center p-6 max-w-xl mx-auto">
               <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-accent mb-4 shadow-xl">
                 <Brain className="w-7 h-7" />
@@ -631,7 +640,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-white/10 text-[10px]">
                         <span className="font-bold text-accent flex items-center gap-1.5 uppercase tracking-wider">
                           <FileCheck className="w-3.5 h-3.5" />
-                          <span>Grounded Answer</span>
+                          <span>{msg.isRefusal ? 'Insufficient evidence' : 'Answer'}</span>
                         </span>
 
                         {msg.evidenceStrength && (
@@ -671,6 +680,27 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       </ReactMarkdown>}
                     </div>
 
+                    {!!msg.verification?.claims?.length && (
+                      <details className="dm-claims">
+                        <summary>Inspect evidence · {msg.verification.claims.length} checks</summary>
+                        <p>{msg.verification.explanation}</p>
+                        {msg.verification.claims.map((claim,i)=>{
+                          const cite = msg.citations?.find(c=>claim.citationId && (c.source_tag===claim.citationId || c.id===claim.citationId));
+                          const doc = documents.find(d=>d.id===cite?.document_id);
+                          return <article key={i}>
+                            <strong className={claim.isSupported?'text-success':'text-warning'}>
+                              {claim.isSupported?'Supported by automated check':msg.selectionModel?'Needs review':'Unsupported'}
+                            </strong>
+                            <p>{claim.claim}</p>
+                            {claim.contradictionNote && <small>{claim.contradictionNote}</small>}
+                            {cite && doc ? <button onClick={()=>handleCitationClick(doc.id,cite.page_number,cite)}>
+                              <b>{cite.source_tag} · {doc.name} · v{doc.revision??'—'} · p. {cite.page_number}</b>
+                              <q>{cite.quoted_text}</q>
+                            </button> : <small>Source unavailable</small>}
+                          </article>
+                        })}
+                      </details>
+                    )}
                     {/* Deterministic Arithmetic Breakout */}
                     {msg.calculations && msg.calculations.length > 0 && (
                       <div className="mt-3.5 p-3 rounded-xl bg-raised-2 border border-accent/40 text-xs">

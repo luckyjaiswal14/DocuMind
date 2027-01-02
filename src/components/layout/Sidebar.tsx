@@ -5,7 +5,7 @@ import {
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
-  Clock,
+  Clock, History, Activity,
 
   Files,
   LayoutDashboard,
@@ -21,7 +21,7 @@ import {
 import type { Conversation, Workspace } from '../../types';
 import { cn } from '../../lib/utils';
 
-export type ActiveTab = 'dashboard' | 'documents' | 'recent' | 'chat' | 'insights' | 'search' | 'controls' | 'review' | 'runs';
+export type ActiveTab = 'dashboard' | 'documents' | 'recent' | 'chat' | 'insights' | 'search' | 'controls' | 'review' | 'runs' | 'activity';
 
 interface SidebarProps {
   userId?:string;
@@ -59,12 +59,14 @@ function accessLabel(ws: Workspace, userId?: string) {
 
 const NAV: Array<{ id: ActiveTab; label: string; icon: React.ElementType }> = [
   { id:'dashboard',label:'Overview',icon:LayoutDashboard },
-  { id:'documents',label:'Documents',icon:Files },
+  { id:'documents',label:'Document library',icon:Files },
+  { id:'chat',label:'Evidence workspace',icon:MessageSquare },
   { id:'search',label:'Search',icon:Search },
-  { id:'chat',label:'Research',icon:MessageSquare },
   { id:'insights',label:'Insights',icon:Lightbulb },
-  { id:'review',label:'Review',icon:Check },
-  { id:'runs',label:'Runs',icon:Clock },
+  { id:'review',label:'Reviews',icon:Check },
+  { id:'controls',label:'Version history',icon:History },
+  { id:'runs',label:'Saved runs',icon:Clock },
+  { id:'activity',label:'Activity',icon:Activity },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = (p) => {
@@ -100,7 +102,7 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
   };
 
   const body = (
-    <div className="h-full flex flex-col bg-surface border-r border-white/10">
+    <div className="dm-rail h-full flex flex-col bg-surface border-r border-white/10">
       {/* Logo */}
       <div className={cn('h-[66px] flex items-center gap-2.5 border-b border-white/10 shrink-0', collapsed ? 'justify-center' : 'px-4')}>
         <img src="/favicon.svg" alt="" width="32"/>
@@ -203,7 +205,7 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
       {/* Navigation */}
       <nav className="p-2 space-y-0.5 shrink-0" aria-label="Main">
         {NAV.map(({ id, label, icon: Icon }) => {
-          const active = p.activeTab === id;
+          const active = p.activeTab === id || (p.activeTab === 'recent' && id === 'documents');
           return (
             <button
               key={id}

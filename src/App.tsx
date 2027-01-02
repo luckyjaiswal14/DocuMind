@@ -6,15 +6,7 @@ import { AuthScreen, ConfigMissingScreen } from './components/auth/AuthScreen';
 import { Header } from './components/layout/Header';
 import { Sidebar, type ActiveTab } from './components/layout/Sidebar';
 import { DashboardHome } from './components/dashboard/DashboardHome';
-import { DocumentLibraryView } from './components/documents/DocumentLibraryView';
 import { DocumentUploadModal } from './components/documents/DocumentUploadModal';
-import { SearchView } from './components/search/SearchView';
-import { InsightsHub } from './components/insights/InsightsHub';
-import { DocumentSummarizerModal } from './components/intelligence/DocumentSummarizerModal';
-import { DocumentComparatorModal } from './components/intelligence/DocumentComparatorModal';
-import { EntityExtractorModal } from './components/intelligence/EntityExtractorModal';
-import { QuizModal } from './components/intelligence/QuizModal';
-import { InsightsModal } from './components/intelligence/InsightsModal';
 import { NewWorkspaceModal } from './components/modals/NewWorkspaceModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { api } from './services/api';
@@ -22,12 +14,32 @@ import type { Conversation, DocumentItem, Workspace } from './types';
 
 const Controls = React.lazy(() => import('./Controls').then(m => ({ default: m.Controls })));
 const WorkspaceView = React.lazy(() => import('./components/workspace/WorkspaceView').then(m => ({ default: m.WorkspaceView })));
+const DocumentLibraryView = React.lazy(() => import('./components/documents/DocumentLibraryView').then(m => ({ default: m.DocumentLibraryView })));
+const SearchView = React.lazy(() => import('./components/search/SearchView').then(m => ({ default: m.SearchView })));
+const InsightsHub = React.lazy(() => import('./components/insights/InsightsHub').then(m => ({ default: m.InsightsHub })));
+const DocumentSummarizerModal = React.lazy(() => import('./components/intelligence/DocumentSummarizerModal').then(m => ({ default: m.DocumentSummarizerModal })));
+const DocumentComparatorModal = React.lazy(() => import('./components/intelligence/DocumentComparatorModal').then(m => ({ default: m.DocumentComparatorModal })));
+const EntityExtractorModal = React.lazy(() => import('./components/intelligence/EntityExtractorModal').then(m => ({ default: m.EntityExtractorModal })));
+const QuizModal = React.lazy(() => import('./components/intelligence/QuizModal').then(m => ({ default: m.QuizModal })));
+const InsightsModal = React.lazy(() => import('./components/intelligence/InsightsModal').then(m => ({ default: m.InsightsModal })));
+class ViewBoundary extends React.Component<React.PropsWithChildren, {failed:boolean}> {
+  state = {failed:false};
+  static getDerivedStateFromError() { return {failed:true}; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <section role="alert" className="m-auto p-6 bg-surface rounded-lg">
+      <h2>Unable to open this view</h2>
+      <p className="my-3 text-muted">Check your connection or reload to get the latest release.</p>
+      <button className="outline" onClick={()=>location.reload()}>Reload DocuMind</button>
+    </section>;
+  }
+}
 const TAB_LABEL: Record<ActiveTab, string> = {
-  controls:'Evidence & review', review:'Review', runs:'Runs',
+  controls:'Version history', review:'Reviews', runs:'Saved runs', activity:'Activity',
   dashboard: 'Overview',
-  documents: 'Documents',
+  documents: 'Document library',
   recent: 'Recent documents',
-  chat: 'Research',
+  chat: 'Evidence workspace',
   insights: 'Insights',
   search: 'Search',
 };
@@ -431,7 +443,7 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
         />
 
         <main className="flex-1 min-h-0 flex overflow-hidden">
-          <React.Suspense fallback={<div role="status" className="m-auto text-muted">Loading view…</div>}>
+          <ViewBoundary key={tab}><React.Suspense fallback={<div role="status" className="m-auto text-muted">Loading view…</div>}>
           {['controls','review','runs'].includes(tab) && currentWorkspace && <Controls initialTab={tab==='controls'?'Versions':tab==='runs'?'Runs':'Reviews'} key={currentWorkspace.id+tab} workspace={currentWorkspace} userId={user!.id} onRole={role => {
               const id = currentWorkspace.id;
               if (currentWorkspaceIdRef.current !== id) return;
@@ -447,8 +459,8 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
               setReaderDoc(null);
               bump();
             }}/>}
-          {tab === 'dashboard' && (currentWorkspace?
-            <DashboardHome key={currentWorkspace.id} workspace={currentWorkspace} documents={documents}
+          {(tab === 'dashboard' || tab === 'activity') && (currentWorkspace?
+            <DashboardHome activity={tab==='activity'} onOpen={openDoc} key={currentWorkspace.id+tab} workspace={currentWorkspace} documents={documents}
               threads={conversations} navigate={setTab}
               onUpload={currentWorkspace.user_id===user?.id?()=>setUploadOpen(true):undefined}
               onCreateWorkspace={()=>setNewWsOpen(true)} onAskAI={newConversation}
@@ -457,8 +469,8 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
 
           {(tab === 'documents' || tab === 'recent') && (
             <DocumentLibraryView onVersions={()=>setTab("controls")} canManage={currentWorkspace?.user_id===user?.id}
-              title={tab === 'documents' ? 'Documents' : 'Recent documents'}
-              description={tab === 'documents' ? 'One library. Every release. Browse current and past versions.' : 'Your most recently active documents in this workspace.'}
+              title={tab === 'documents' ? 'Document library' : 'Recent documents'}
+              description={tab === 'documents' ? 'Browse source files, effective dates and indexing status.' : 'Your most recently active documents in this workspace.'}
               recent={tab === 'recent'}
               documents={documents}
               onUpload={() => currentWorkspace?.user_id===user?.id ? setUploadOpen(true) : flash('Only the workspace admin can upload files.')}
@@ -515,7 +527,7 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
               onOpenResult={(doc) => openDoc(doc)}
             />
           )}
-          </React.Suspense>
+          </React.Suspense></ViewBoundary>
         </main>
       </div>
 
@@ -534,11 +546,13 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
       />
       <NewWorkspaceModal isOpen={newWsOpen} onClose={() => setNewWsOpen(false)} onWorkspaceCreated={createdWorkspace} />
       <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} user={user} onSignOut={onSignOut} />
-      <DocumentComparatorModal isOpen={compareOpen} onClose={() => setCompareOpen(false)} documents={readyDocs} />
-      <DocumentSummarizerModal isOpen={modalType === 'summary'} onClose={closeTool} document={modalDoc} />
-      <InsightsModal isOpen={modalType === 'insights'} onClose={closeTool} document={modalDoc} />
-      <QuizModal isOpen={modalType === 'quiz'} onClose={closeTool} document={modalDoc} />
-      <EntityExtractorModal isOpen={modalType === 'extract'} onClose={closeTool} document={modalDoc} />
+      <ViewBoundary key={modalType || String(compareOpen)}><React.Suspense fallback={<div role="status" className="fixed bottom-4 right-4 bg-surface p-3">Loading tools…</div>}>
+      {compareOpen && <DocumentComparatorModal isOpen={compareOpen} onClose={() => setCompareOpen(false)} documents={readyDocs} />}
+      {modalType === 'summary' && <DocumentSummarizerModal isOpen={modalType === 'summary'} onClose={closeTool} document={modalDoc} />}
+      {modalType === 'insights' && <InsightsModal isOpen={modalType === 'insights'} onClose={closeTool} document={modalDoc} />}
+      {modalType === 'quiz' && <QuizModal isOpen={modalType === 'quiz'} onClose={closeTool} document={modalDoc} />}
+      {modalType === 'extract' && <EntityExtractorModal isOpen={modalType === 'extract'} onClose={closeTool} document={modalDoc} />}
+      </React.Suspense></ViewBoundary>
     </div>
   );
 }
