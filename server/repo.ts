@@ -116,12 +116,23 @@ export class Repo {
   }
 
   async deleteWorkspace(id: string): Promise<void> {
-    // Remove stored files first; DB rows cascade.
-    const { data: docs } = await this.db.from('documents').select('file_path').eq('workspace_id', id);
-    const paths = (docs || []).map((d: any) => d.file_path).filter(Boolean);
-    if (paths.length) await this.db.storage.from(config.storageBucket).remove(paths);
-    const { error } = await this.db.from('workspaces').delete().eq('id', id);
+    // Storage authorization depends on the document rows, so remove objects first.
+    const { data: docs, error: listError, count } = await this.db.from('documents')
+      .select('file_path', { count: 'exact' }).eq('workspace_id', id);
+    if (listError || !docs || count !== docs.length) {
+      throw new HttpError(500, 'Could not verify the complete workspace file list. No files were removed.');
+    }
+    const paths = docs.map(d => d.file_path).filter(Boolean);
+    await this.removeStoredFiles(paths);
+    const { error, count: removed } = await this.db.from('workspaces').delete({ count: 'exact' }).eq('id', id);
     if (error) fail(error, 'Could not delete workspace');
+    if (removed !== 1) throw notFound('Workspace unavailable. Refresh your workspace list.');
+  }
+
+  private async removeStoredFiles(paths: string[]): Promise<void> {
+    if (!paths.length) return;
+    const { error } = await this.db.storage.from(config.storageBucket).remove(paths);
+    if (error) throw new HttpError(502, 'Storage cleanup failed. Document records were retained. Please retry.');
   }
 
   // ---------------------------------------------------------------- documents
@@ -212,7 +223,7 @@ export class Repo {
 
   async deleteDocument(id: string): Promise<void> {
     const doc = await this.requireDocument(id);
-    if (doc.file_path) await this.db.storage.from(config.storageBucket).remove([doc.file_path]);
+    if (doc.file_path) await this.removeStoredFiles([doc.file_path]);
     const { error } = await this.db.from('documents').delete().eq('id', id);
     if (error) fail(error, 'Could not delete document');
   }

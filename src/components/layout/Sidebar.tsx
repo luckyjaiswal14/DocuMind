@@ -166,7 +166,7 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
                     </form>
                   ) : confirmDelete === ws.id ? (
                     <div className="flex-1 flex items-center gap-2 px-2 py-1.5 text-xs">
-                      <span className="flex-1 text-danger">Delete workspace and its {ws.document_count} documents?</span>
+                      <span className="min-w-0 break-words flex-1 text-danger">Permanently delete “{ws.name}”, including versions, conversations and reviews?</span>
                       <button onClick={() => { p.onDeleteWorkspace(ws.id); setConfirmDelete(null); setWsMenuOpen(false); }} className="px-2 py-0.5 rounded bg-danger text-black font-medium">Delete</button>
                       <button onClick={() => setConfirmDelete(null)} className="px-2 py-0.5 rounded bg-white/10">Cancel</button>
                     </div>
