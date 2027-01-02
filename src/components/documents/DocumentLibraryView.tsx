@@ -2,11 +2,14 @@ import { indexingMessage } from '../../lib/indexing';
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Download, Eye, FileText, Lightbulb, MessageSquare, RotateCw, ScanText, Search, Sparkles, Trash2, Upload, HelpCircle } from 'lucide-react';
-import type { DocumentItem } from '../../types';
+import { api } from '../../services/api';
+import type { DocumentItem, Workspace } from '../../types';
 import { formatBytes, formatDate } from '../../lib/utils';
 import { StatusBadge } from '../ui/StatusBadge';
 
 interface Props {
+  copyTargets?: Workspace[];
+  onCopied?: () => void;
   onVersions?:()=>void;
   canManage?:boolean;
   title: string;
@@ -32,6 +35,36 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
   const [type, setType] = useState('all');
   const [status, setStatus] = useState<'all' | 'ready' | 'processing' | 'failed'>('all');
   const [confirm, setConfirm] = useState<string | null>(null);
+
+  const [copyId, chooseCopy] = useState('');
+  const [copying, setCopying] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
+
+  async function copySource(doc: DocumentItem, destination: string) {
+    const target = p.copyTargets?.find(w => w.id === destination);
+    if (!target || copying || !p.canManage || target.id === doc.workspace_id) return;
+    setCopying(true);
+    setCopyStatus('Copying and indexing…');
+    try {
+      const url = await api.getDocumentDownloadUrl(doc.id);
+      const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error('Source unavailable. Refresh and try again.');
+      const bytes = await response.arrayBuffer();
+      const hash = await crypto.subtle.digest('SHA-256', bytes);
+      const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+      if (!doc.content_sha256 || hex !== doc.content_sha256) throw new Error('Source verification failed.');
+      const file = new File([bytes], 'Copy of ' + doc.name.slice(-192));
+      const result = await api.uploadDocument(file, target.id);
+      p.onCopied?.();
+      setCopyStatus(result.processing_status === 'ready'
+        ? 'Copy ready in ' + target.name + '.'
+        : 'Check indexing in ' + target.name + '.');
+    } catch (error) {
+      setCopyStatus(error instanceof Error ? error.message : 'Copy failed. Check the destination before retrying.');
+    } finally {
+      setCopying(false);
+    }
+  }
 
   const docs = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -128,6 +161,11 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
                     <button disabled={!ready} onClick={() => p.onExtract(d)} className="inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5"><ScanText className="w-3.5 h-3.5" /> Entities</button>
                     <button disabled={!ready} onClick={() => p.onQuiz(d)} className="inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5"><HelpCircle className="w-3.5 h-3.5" /> Quiz</button>
                     <span className="flex-1" />
+                    {ready && p.canManage && d.content_sha256 && !!p.copyTargets?.length &&
+                      <button className="text-accent px-2" disabled={copying} onClick={() => {
+                        chooseCopy(d.id);
+                        setCopyStatus('');
+                      }}>Copy to workspace</button>}
                     <button onClick={() => p.onDownload(d)} title="Download original" aria-label={`Download ${d.name}`} className="p-1.5 rounded-md text-muted hover:text-white hover:bg-white/10"><Download className="w-4 h-4" /></button>
                     {p.canManage!==false && (confirm === d.id ? (
                       <span className="inline-flex items-center gap-1.5">
@@ -138,6 +176,21 @@ export const DocumentLibraryView: React.FC<Props> = (p) => {
                       <button onClick={() => setConfirm(d.id)} title="Delete" aria-label={`Delete ${d.name}`} className="p-1.5 rounded-md text-muted hover:text-danger hover:bg-white/10"><Trash2 className="w-4 h-4" /></button>
                     ))}
                   </div>
+                  {copyId === d.id && p.canManage && (
+                    <form className="space-y-2 text-sm" onSubmit={event => {
+                      event.preventDefault();
+                      void copySource(d, String(new FormData(event.currentTarget).get('destination')));
+                    }}>
+                      <p>Members of the destination workspace can read this independent copy. Revoking either version leaves the other intact.</p>
+                      <select required name="destination" aria-label="Destination workspace" defaultValue="" disabled={copying} className="bg-surface border p-2 rounded">
+                        <option value="" disabled>Choose a workspace</option>
+                        {p.copyTargets?.map(w => <option key={w.id} value={w.id}>{w.name} · {w.id.slice(0, 6)}</option>)}
+                      </select>
+                      <button className="ml-2 text-accent" disabled={copying || copyStatus.startsWith('Copy ready')}>Create copy</button>
+                      <button className="ml-2" type="button" disabled={copying} onClick={() => chooseCopy('')}>Close</button>
+                      <p role="status">{copyStatus}</p>
+                    </form>
+                  )}
                 </li>
               );
             })}

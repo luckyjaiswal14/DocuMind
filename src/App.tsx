@@ -415,6 +415,8 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
               onChat={openDoc}
               onDelete={deleteDocument}
               onRetry={retryDocument}
+              copyTargets={workspaces.filter(w => w.user_id === user?.id && w.id !== currentWorkspace?.id)}
+              onCopied={() => void refreshWorkspaces().catch(() => flash('Refresh to update workspace counts.'))}
               onDownload={downloadDocument}
               onSummarize={(d) => openTool(d, 'summary')}
               onInsights={(d) => openTool(d, 'insights')}
