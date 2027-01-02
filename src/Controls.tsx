@@ -383,7 +383,7 @@ export function Controls({
           </>}
           {(tab === 'Reviews'||tab==='Runs') && (
             <>
-              <h2>{tab==='Runs'?'Run history':'Needs a decision'}</h2>
+              <h2>{tab==='Runs'?'Run history':queueFilter==='Pending'?'Needs a decision':'Review history'}</h2>
               <select
                 aria-label="Filter queue"
                 value={queueFilter}
@@ -407,7 +407,7 @@ export function Controls({
                       })
                     }
                   >
-                    {status(r)} · {r.status} · {new Date(r.created_at).toLocaleString()}
+                    {status(r)}{status(r) !== r.status ? ' · ' + r.status : ''} · {new Date(r.created_at).toLocaleString()}
                   </button>
                 ))}
               </div>

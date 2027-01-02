@@ -60,7 +60,7 @@ export const Header: React.FC<HeaderProps> = ({
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm min-w-0">
         {crumbs.map((c, i) => (
           <React.Fragment key={i}>
-            {i > 0 && <ChevronRight className="w-3.5 h-3.5 text-white/25 shrink-0" />}
+            {i > 0 && <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-white/25 shrink-0" />}
             <span
               className={
                 i === crumbs.length - 1

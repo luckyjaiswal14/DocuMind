@@ -104,3 +104,14 @@
   .private header .appearance{max-width:95px}
 }
 @media(prefers-reduced-motion:reduce){.private *, .private *::before, .private *::after {transition-duration:0s!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}
+@media(max-width:760px){
+  .dm-table :is(table,tbody) { display:block }
+  .dm-table thead { position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden }
+  .dm-table tr { display:grid;grid-template-columns:1fr 1.45fr;gap:9px;padding:14px }
+  .dm-table tbody tr:first-child { border-top:0 }
+  .dm-table td { display:block;min-width:0;white-space:normal;padding:0;font-size:12px }
+  .dm-table td:first-child { grid-column:1/-1 }
+  .dm-table td[data-label]::before { content:attr(data-label);display:block;color:var(--dim);font-size:11px;margin-bottom:2px }
+  .dm-table button { width:100%;text-align:left }
+  .dm-table button span { white-space:normal;overflow-wrap:anywhere;max-width:none;font-size:13px }
+}

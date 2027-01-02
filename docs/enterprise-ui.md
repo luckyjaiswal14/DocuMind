@@ -13,3 +13,5 @@ Library, search, evidence, controls and analysis modules load on demand. Account
 ## Live release checks
 
 Use two signed-in accounts with distinct authorized content. Confirm dashboard rows and thread titles independently after reload. Check version filters, review visibility, source page highlights, account diagnostics and appearance persistence. Report browser navigation separately from API processing time. Never use the sample route for production verification.
+
+PDF navigation reuses a single PDF.js task while the reader is mounted for the same version. Each render still requests a fresh authorized download URL. The reader discards the task on close, version change or render failure. No browser storage or service worker is used for private PDFs.

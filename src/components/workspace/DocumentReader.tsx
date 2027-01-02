@@ -69,7 +69,8 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
 
   useEffect(() => {
     if (initialPage > 0) setCurrentPage(initialPage);
-  }, [initialPage]);
+    setSearchQuery('');
+  }, [initialPage, document?.id, supplied]);
 
   const activePageData = pages.find((p) => p.page_number === currentPage && p.document_id === document?.id);
   const highlight = React.useRef<HTMLElement>(null);
@@ -209,7 +210,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
       </div>
 
       {/* Page Canvas / Text Area */}
-      <div className="flex-1 overflow-y-auto p-6 bg-ink flex justify-center">
+      <div className="flex-1 overflow-y-auto p-3 bg-ink flex justify-center">
         {loadError ? (
           <div role="alert">{loadError} <button className="text-accent underline" onClick={() => retry(n => n + 1)}>Retry</button></div>
         ) : isLoading ? (
@@ -220,7 +221,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
           </div>
         ) : (
           <div
-            className="w-full max-w-3xl rounded-2xl bg-surface border border-white/15 p-8 shadow-2xl font-body leading-relaxed text-white/90 transition-all"
+            className="w-full min-w-0 max-w-3xl self-start rounded-xl bg-surface border border-white/15 p-4 sm:p-6 shadow-2xl font-body leading-relaxed text-white/90 transition-all"
             style={{ fontSize: `${(zoom / 100) * 14}px` }}
           >
             {/* Page Header Stamp */}
@@ -229,7 +230,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({
               <span className="text-accent font-bold">PAGE {currentPage}</span>
             </div>
 
-            {document.file_type==="pdf" && activePageData && <PdfPage onRendered={centerQuote} key={[document.id,currentPage,zoom].join("/")} id={document.id} page={currentPage} zoom={zoom} text={activePageData.content} anchor={citation?.anchor} hash={document.content_sha256} />}
+            {document.file_type==="pdf" && activePageData && <PdfPage onRendered={centerQuote} key={document.id} id={document.id} page={currentPage} zoom={zoom} text={activePageData.content} anchor={citation?.anchor} hash={document.content_sha256} />}
             {/* Render Page Content */}
             <div className="whitespace-pre-wrap font-display text-white/80 leading-relaxed">
               {activePageData?.content

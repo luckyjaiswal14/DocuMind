@@ -22,6 +22,12 @@ export function PdfPage({
   onRendered?: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  // Reader-local only. Destroy the worker and its bytes on version change or close.
+  const loaded = useRef<import('pdfjs-dist').PDFDocumentLoadingTask | null>(null);
+  useLayoutEffect(() => () => {
+    void loaded.current?.destroy();
+    loaded.current = null;
+  }, [id, hash]);
   const [status, setStatus] = useState('Loading original…');
   // Center after the canvas and caption have their final dimensions, before paint.
   useLayoutEffect(() => {
@@ -31,22 +37,27 @@ export function PdfPage({
     let closed = false;
     setStatus('Loading original…');
     const abort = new AbortController();
-    let task: import('pdfjs-dist').PDFDocumentLoadingTask | undefined;
+
     const show = async () => {
-      const pdf = await import('pdfjs-dist');
-      pdf.GlobalWorkerOptions.workerSrc = worker;
-      const url = await api.getDocumentDownloadUrl(id);
-      const response = await fetch(url, { signal: abort.signal, cache: 'no-store' });
-      if (!response.ok) throw Error();
-      const data = await response.arrayBuffer();
-      if (hash) {
-        const bytes = await crypto.subtle.digest('SHA-256', data);
-        if (Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('') !== hash)
-          throw Error();
-      }
+      const [pdf, url] = await Promise.all([import('pdfjs-dist'), api.getDocumentDownloadUrl(id)]);
       if (closed) return;
-      task = pdf.getDocument({ data, isEvalSupported: false });
-      const source = await task.promise;
+      pdf.GlobalWorkerOptions.workerSrc = worker;
+      // Recheck authorization even on a warm page change. Never persist signed URLs.
+      if (!loaded.current) {
+        const response = await fetch(url, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]), cache: 'no-store' });
+        if (!response.ok) throw Error();
+        const data = await response.arrayBuffer();
+        if (hash) {
+          const bytes = await crypto.subtle.digest('SHA-256', data);
+          if (Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('') !== hash)
+            throw Error();
+        }
+        if (closed) return;
+        const task = pdf.getDocument({ data, isEvalSupported: false });
+        loaded.current = task;
+      }
+      const source = await loaded.current.promise;
+      if (closed) return;
       const sheet = await source.getPage(page);
       const el = canvas.current;
       if (!el || closed) return;
@@ -97,17 +108,20 @@ export function PdfPage({
       setStatus(label);
     };
     show().catch(() => {
-      if (!closed) setStatus('Original unavailable or fingerprint mismatch.');
+      if (closed) return;
+      void loaded.current?.destroy();
+      loaded.current = null;
+      setStatus('Original unavailable or fingerprint mismatch.');
     });
     return () => {
       closed = true;
       abort.abort();
-      void task?.destroy();
+
     };
   }, [id, page, zoom, text, anchor, hash, onRendered]);
   return (
     <figure style={{ overflow: 'auto' }}>
-      <canvas aria-label={'PDF page ' + page} ref={canvas} style={{ width: zoom + '%', maxWidth: 'none' }} />
+      <canvas key={[id,page,zoom,anchor?.start].join('/')} aria-label={'PDF page ' + page} ref={canvas} style={{ display: status.startsWith('Original unavailable') ? 'none' : 'block', width: zoom + '%', maxWidth: 'none' }} />
       <figcaption className="my-3 text-xs">{status}</figcaption>
     </figure>
   );

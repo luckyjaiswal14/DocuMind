@@ -86,7 +86,7 @@ export function DashboardHome({workspace,documents,threads,navigate,onUpload,onC
     <div className="dm-table"><table><thead><tr><th>Document</th><th>Version</th><th>Effective</th><th>Status</th><th>Updated</th></tr></thead>
       <tbody>{recent.slice(0,4).map(d=><tr key={d.id}>
         <td><button onClick={()=>d.processing_status==='ready'?onOpen(d):navigate('documents')}><FileText size={17}/><span>{d.name}</span><small>{d.file_type.toUpperCase()}</small></button></td>
-        <td>{d.revision?'v'+d.revision:'—'}</td><td>{d.effective_on||'—'}</td><td><StatusBadge doc={d}/></td><td>{stamp(d.updated_at)}</td>
+        <td data-label="Version">{d.revision?'v'+d.revision:'—'}</td><td data-label="Effective">{d.effective_on||'—'}</td><td data-label="Status"><StatusBadge doc={d}/></td><td data-label="Updated">{stamp(d.updated_at)}</td>
       </tr>)}</tbody></table>
       {!documents.length&&<p>{onUpload?'Upload your first searchable PDF or text file.':'No documents are available in this workspace.'}</p>}
     </div>
