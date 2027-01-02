@@ -1,4 +1,3 @@
-import { Controls } from './Controls';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from './auth/AuthProvider';
@@ -7,7 +6,6 @@ import { AuthScreen, ConfigMissingScreen } from './components/auth/AuthScreen';
 import { Header } from './components/layout/Header';
 import { Sidebar, type ActiveTab } from './components/layout/Sidebar';
 import { DashboardHome } from './components/dashboard/DashboardHome';
-import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { DocumentLibraryView } from './components/documents/DocumentLibraryView';
 import { DocumentUploadModal } from './components/documents/DocumentUploadModal';
 import { SearchView } from './components/search/SearchView';
@@ -22,6 +20,8 @@ import { SettingsModal } from './components/modals/SettingsModal';
 import { api } from './services/api';
 import type { Conversation, DocumentItem, Workspace } from './types';
 
+const Controls = React.lazy(() => import('./Controls').then(m => ({ default: m.Controls })));
+const WorkspaceView = React.lazy(() => import('./components/workspace/WorkspaceView').then(m => ({ default: m.WorkspaceView })));
 const TAB_LABEL: Record<ActiveTab, string> = {
   controls:'Evidence & review', review:'Review', runs:'Runs',
   dashboard: 'Overview',
@@ -416,6 +416,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
         />
 
         <main className="flex-1 min-h-0 flex overflow-hidden">
+          <React.Suspense fallback={<div role="status" className="m-auto text-muted">Loading view…</div>}>
           {['controls','review','runs'].includes(tab) && currentWorkspace && <Controls initialTab={tab==='controls'?'Versions':tab==='runs'?'Runs':'Reviews'} key={currentWorkspace.id+tab} workspace={currentWorkspace} userId={user!.id} onRole={role => {
               const id = currentWorkspace.id;
               if (currentWorkspaceIdRef.current !== id) return;
@@ -499,6 +500,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
               onOpenResult={(doc) => openDoc(doc)}
             />
           )}
+          </React.Suspense>
         </main>
       </div>
 

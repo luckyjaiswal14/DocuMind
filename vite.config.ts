@@ -35,7 +35,6 @@ export default defineConfig(({ mode }) => ({
       output: {
         manualChunks: {
           react: ['react', 'react-dom'],
-          markdown: ['react-markdown', 'remark-gfm'],
           vendor: ['motion', 'lucide-react', '@supabase/supabase-js'],
         },
       },

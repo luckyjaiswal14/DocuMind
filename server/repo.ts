@@ -316,7 +316,10 @@ export class Repo {
   async listConversations(workspaceId?: string, limit = 100): Promise<Conversation[]> {
     let q = this.db
       .from('conversations')
-      .select('*, workspaces(name)')
+      // Keep previews in the RLS-scoped request, limited independently per thread.
+      .select('id, workspace_id, title, created_at, updated_at, workspaces(name), messages(content)')
+      .order('created_at', { referencedTable: 'messages', ascending: false })
+      .limit(1, { referencedTable: 'messages' })
       .order('updated_at', { ascending: false })
       .limit(limit);
     if (workspaceId) q = q.eq('workspace_id', workspaceId);
@@ -327,20 +330,10 @@ export class Repo {
       workspace_id: c.workspace_id,
       workspace_name: c.workspaces?.name,
       title: c.title,
+      last_message_preview: (c.messages?.[0]?.content || '').replace(/\s+/g, ' ').slice(0, 140),
       created_at: c.created_at,
       updated_at: c.updated_at,
     }));
-    if (convs.length) {
-      const { data: msgs } = await this.db
-        .from('messages')
-        .select('conversation_id, content, role, created_at')
-        .in('conversation_id', convs.map((c) => c.id))
-        .order('created_at', { ascending: false })
-        .limit(Math.min(500, convs.length * 6));
-      const seen = new Map<string, string>();
-      for (const m of (msgs || []) as any[]) if (!seen.has(m.conversation_id)) seen.set(m.conversation_id, m.content);
-      for (const c of convs) c.last_message_preview = (seen.get(c.id) || '').replace(/\s+/g, ' ').slice(0, 140);
-    }
     return convs;
   }
 
