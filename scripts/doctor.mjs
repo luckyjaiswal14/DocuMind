@@ -45,7 +45,7 @@ if (url && anon) {
     if (r.ok) {
       const s = await r.json();
       ok('Supabase reachable, anon key accepted');
-      for (const [id,name] of Object.entries({email:'Email',google:'Google',apple:'Apple',azure:'Microsoft'})) {
+      for (const [id,name] of Object.entries({email:'Email',google:'Google'})) {
         if (s.external?.[id]) ok(name + ' authentication enabled');
         else out.push('  ! ' + name + ' authentication disabled. See docs/AUTH.md.');
       }

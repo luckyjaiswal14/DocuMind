@@ -24,7 +24,7 @@ A seventh question about a fictional satellite was declined without citations. A
 ## Checks before general availability
 
 - Confirm Vercel serves the intended Git commit. Verify public health, protected routes and the Supabase project in the deployed client.
-- Supabase reported email and Google enabled, Apple and Microsoft disabled. Configure missing providers and complete real callback, confirmation and recovery flows on the production domain.
+- Verify email and Google are enabled in Supabase and complete real callback, confirmation and recovery flows on the production domain.
 - Use independent requester and reviewer accounts to exercise the deployed workflow. Check inline citation navigation, removal, revocation, stale exports and caches.
 - Repeat answer checks across document types and languages. Evaluate omissions and contradictions separately from excerpt matching.
 - Measure concurrency, Gemini quota recovery and long uploads. Check keyboard and screen reader use on desktop and mobile.

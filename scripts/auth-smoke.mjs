@@ -6,7 +6,7 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(15000);
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const providers = { Google: 'google', Apple: 'apple', Microsoft: 'azure' };
+  const providers = { Google: 'google' };
   await page.goto(origin);
   await page.locator('#email').waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -20,23 +20,25 @@ try {
   );
   assert(await page.locator('.wordmark img').evaluate((img) => img.naturalWidth > 0));
   if (process.env.LIVE_SETTINGS) {
-    for (const [name, provider] of Object.entries(providers)) {
-      const result = page.waitForResponse(
-        (r) => r.url().endsWith('/auth/v1/settings') && r.request().method() === 'GET',
-      );
-      await button('Continue with ' + name).click();
-      const { external } = await (await result).json();
-      if (!external[provider])
-        await page.getByText(name + ' sign-in is not enabled yet.', { exact: false }).waitFor();
-      console.log(name, 'live enabled:', external[provider]);
+    for (const signup of [false, true]) {
       await page.goto(origin);
+      if (signup) await button('Create account').click();
+      assert.equal(await page.locator('.provider').count(), 1);
+      await button(signup ? 'Sign up with email' : 'Sign in with email').waitFor();
+      const request = page.waitForRequest('**/auth/v1/authorize?**');
+      await button('Continue with Google').click();
+      const params = new URL((await request).url()).searchParams;
+      assert.equal(params.get('provider'), 'google');
+      assert.equal(params.get('redirect_to'), origin + '/');
+      await page.waitForURL(url => url.hostname === 'accounts.google.com');
     }
-  }
+    console.log('Both forms reached Google Accounts. Interactive callback still requires a signed-in user.');
+  } else {
   // Intercept every outgoing Auth request during simulated provider handoffs.
   await page.route('**/auth/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/settings'))
-      return route.fulfill({ json: { external: { google: true, apple: true, azure: true } } });
+      return route.fulfill({ json: { external: { google: true } } });
     if (path.endsWith('/authorize')) return route.fulfill({ body: 'OAuth redirect captured' });
     if (path.endsWith('/recover')) return route.fulfill({ json: {} });
     if (path.endsWith('/signup')) return route.fulfill({ json: { id: 'synthetic', identities: [] } });
@@ -51,7 +53,6 @@ try {
       const params = new URL((await request).url()).searchParams;
       assert.equal(params.get('provider'), provider);
       assert.equal(params.get('redirect_to'), origin + '/');
-      if (provider === 'azure') assert.equal(params.get('scopes'), 'email');
       await page.waitForURL('**/auth/v1/authorize?**');
     }
   }
@@ -66,8 +67,9 @@ try {
   await button('Send reset link').click();
   await page.getByText(/Check your email for a password reset/).waitFor();
   console.log(
-    'Passed: fonts, favicon, six simulated provider redirects, signup and password reset request UI.',
+    'Passed: fonts, favicon, two simulated provider redirects, signup and password reset request UI.',
   );
+  }
 } finally {
   await browser.close();
 }

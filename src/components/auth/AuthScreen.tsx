@@ -3,34 +3,14 @@ import React, { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
 import { supabase } from '../../lib/supabase';
 
-const providers = {
-  google: [
-    'Google',
+const googleIcon = (
     <>
       <path fill="#4285F4" d="M23 12H12V16H18Q17 19 15 19L19 22Q24 19 23 12Z" />
       <path fill="#34A853" d="M19 22Q7 28 2 17L6 14Q9 21 15 19Z" />
       <path fill="#FBBC05" d="M2 17Q0 12 2 7L6 10V14Z" />
       <path fill="#EA4335" d="M2 7Q9 -4 20 4L17 7Q10 3 6 10Z" />
-    </>,
-  ],
-  apple: [
-    'Apple',
-    <path
-      fill="currentColor"
-      d="M17 0Q17 5 12 6Q12 1 17 0M12 7C2 2 -1 15 7 23C9 25 11 21 14 23Q19 26 22 17Q15 13 21 8Q18 4 12 7Z"
-    />,
-  ],
-  azure: [
-    'Microsoft',
-    <>
-      <path fill="#F25022" d="M1 1H11V11H1Z" />
-      <path fill="#7FBA00" d="M13 1H23V11H13Z" />
-      <path fill="#00A4EF" d="M1 13H11V23H1Z" />
-      <path fill="#FFB900" d="M13 13H23V23H13Z" />
-    </>,
-  ],
-} as const;
-type Provider = keyof typeof providers;
+    </>
+);
 
 export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; onReset?: () => void }) {
   const { signIn, signUp } = useAuth();
@@ -59,7 +39,7 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
       setBusy(false);
     }
   }
-  const [available, setAvailable] = useState<Partial<Record<Provider, boolean>>>({});
+  const [googleEnabled, setGoogleEnabled] = useState(true);
   React.useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 6000);
@@ -67,15 +47,15 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
     void fetch(new URL('/auth/v1/settings', import.meta.env.VITE_SUPABASE_URL), {
       headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY }, signal: controller.signal,
     }).then(async response => {
-      if (response.ok) setAvailable((await response.json()).external || {});
+      if (response.ok) setGoogleEnabled((await response.json()).external?.google !== false);
     }).catch(() => { /* Supabase can still handle direct OAuth redirects. */ })
       .finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); controller.abort(); };
   }, []);
-  async function oauth(provider: Provider) {
+  async function signInWithGoogle() {
     const { error } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: location.origin + '/', scopes: provider === 'azure' ? 'email' : undefined },
+      provider: 'google',
+      options: { redirectTo: location.origin + '/' },
     });
     if (error) throw error;
   }
@@ -141,21 +121,16 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
           <fieldset disabled={busy}>
             {!forgot && !reset && (
               <>
-                {(Object.keys(providers) as Provider[]).map((id) => (
-                  <button
-                    type="button"
-                    key={id}
-                    className="provider"
-                    disabled={available[id] === false}
-                    onClick={() => perform(() => oauth(id))}
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 24 24">
-                      {providers[id][1]}
-                    </svg>
-                    {'Continue with ' + providers[id][0]}
-                    {available[id] === false && <small>Unavailable</small>}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  className="provider"
+                  disabled={!googleEnabled}
+                  onClick={() => perform(signInWithGoogle)}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24">{googleIcon}</svg>
+                  Continue with Google
+                  {!googleEnabled && <small>Unavailable</small>}
+                </button>
                 <div className="email-divider">OR USE EMAIL</div>
               </>
             )}

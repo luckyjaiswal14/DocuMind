@@ -25,7 +25,8 @@ describe('UI smoke (server-render, no browser)', () => {
     const html = renderToString(<AuthScreen />);
     expect(html).toContain('From question to proof.');
     expect(html).toContain('type="password"');
-    for (const label of ['Continue with Google','Continue with Microsoft','Continue with Apple','Sign in with email','Ask a question.','the source.','/favicon.svg']) expect(html).toContain(label);
+    for (const label of ['Continue with Google','Sign in with email','Ask a question.','the source.','/favicon.svg']) expect(html).toContain(label);
+    expect(html.match(/Continue with /g)).toHaveLength(1);
     expect(html).not.toContain('SOP-QA-014');
   });
 
