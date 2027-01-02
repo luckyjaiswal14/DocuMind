@@ -61,7 +61,12 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
   }
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const password = String(new FormData(e.currentTarget).get('password') || '');
+    const fields = new FormData(e.currentTarget);
+    const password = String(fields.get('password') || '');
+    if (reset && password !== fields.get('confirmPassword')) {
+      notify('Passwords do not match. Please check both fields.');
+      return;
+    }
     void perform(async () => {
       if (forgot) {
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
@@ -177,6 +182,13 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
                 />
               </>
             )}
+            {reset && (
+              <>
+                <label htmlFor="confirmPassword">Confirm new password</label>
+                <input id="confirmPassword" name="confirmPassword" type="password"
+                  autoComplete="new-password" required />
+              </>
+            )}
             <button type="submit" className="solid">
               {busy
                 ? 'Please wait…'
@@ -189,6 +201,14 @@ export function AuthScreen({ recovery = false, onReset }: { recovery?: boolean; 
                       : 'Sign in with email'}
             </button>
             {message && <p role="status">{message}</p>}
+            {reset && (
+              <div className="switch">
+                <button type="button" onClick={() => perform(async () => {
+                  const { error } = await supabase.auth.signOut({ scope: 'local' });
+                  if (error) throw error;
+                })}>Cancel reset and sign out</button>
+              </div>
+            )}
             {!reset && (
               <div className="switch">
                 {forgot ? '' : signup ? 'Already have an account?' : 'New to DocuMind?'}{' '}

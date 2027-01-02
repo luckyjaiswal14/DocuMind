@@ -30,6 +30,13 @@ describe('UI smoke (server-render, no browser)', () => {
     expect(html).not.toContain('SOP-QA-014');
   });
 
+  it('offers password confirmation and a way to exit recovery without changing credentials', () => {
+    const html = renderToString(<AuthScreen recovery />);
+    expect(html.match(/autocomplete="new-password"/gi)).toHaveLength(2);
+    expect(html).toContain('Cancel reset and sign out');
+    expect(html).not.toContain('Continue with Google');
+  });
+
   it('renders the missing-config screen', () => {
     expect(renderToString(<ConfigMissingScreen />)).toContain('Supabase is not configured');
   });

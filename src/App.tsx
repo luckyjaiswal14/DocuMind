@@ -61,7 +61,7 @@ export default function App() {
     );
   }
   if (!user) return <AuthScreen />;
-  if(recovery)return <AuthScreen recovery onReset={finishRecovery}/>;
+  if(recovery)return <AuthScreen key="recovery" recovery onReset={finishRecovery}/>;
   return <Shell key={user.id + ":" + attempt} onRetry={() => retry(n => n + 1)} onSignOut={signOut} />;
 }
 
