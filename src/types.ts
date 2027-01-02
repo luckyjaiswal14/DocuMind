@@ -13,6 +13,7 @@ export type EvidenceStrength = 'strong' | 'limited' | 'insufficient';
 export type RetrievalScope = 'workspace' | 'selected' | 'document';
 
 export interface Workspace {
+  role?: 'admin' | 'reviewer' | 'requester';
   id: string;
   user_id?: string;
   name: string;

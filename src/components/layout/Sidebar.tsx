@@ -50,6 +50,13 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
+function accessLabel(ws: Workspace, userId?: string) {
+  if (userId && ws.user_id === userId) return 'Owner';
+  if (ws.role === 'reviewer') return 'Reviewer';
+  if (ws.role === 'requester') return 'Requester';
+  return 'Shared';
+}
+
 const NAV: Array<{ id: ActiveTab; label: string; icon: React.ElementType }> = [
   { id:'dashboard',label:'Overview',icon:LayoutDashboard },
   { id:'documents',label:'Documents',icon:Files },
@@ -119,6 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
           {!collapsed && (
             <>
               <span className="flex-1 text-left text-sm truncate">{p.currentWorkspace?.name || 'No workspace'}</span>
+              {p.currentWorkspace && <span className="text-[11px] text-muted">{accessLabel(p.currentWorkspace, p.userId)}</span>}
               <ChevronDown className={cn('w-4 h-4 text-muted transition-transform', wsMenuOpen && 'rotate-180')} />
             </>
           )}
@@ -169,7 +177,10 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
                         className="flex-1 text-left px-2.5 py-1.5 text-sm truncate flex items-center gap-2"
                       >
                         {ws.id === p.currentWorkspace?.id ? <Check className="w-3.5 h-3.5 text-accent shrink-0" /> : <span className="w-3.5 shrink-0" />}
-                        <span className="truncate">{ws.name}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate">{ws.name}</span>
+                          <span className="block text-[11px] text-muted">{accessLabel(ws, p.userId)}</span>
+                        </span>
                         <span className="ml-auto text-[11px] text-muted font-mono">{ws.document_count}</span>
                       </button>
                       {ws.user_id===p.userId&&<> <button onClick={() => { setRenamingWs(ws.id); setWsDraft(ws.name); }} title="Rename workspace" aria-label={`Rename ${ws.name}`} className="p-1.5 text-muted hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100"><Pencil className="w-3.5 h-3.5" /></button>

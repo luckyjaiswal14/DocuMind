@@ -72,12 +72,14 @@ export class Repo {
   async listWorkspaces(): Promise<Workspace[]> {
     const { data, error } = await this.db
       .from('workspaces')
-      .select('*, documents(count)')
+      .select('*, documents(count), workspace_members(role)')
+      .eq('workspace_members.member_id', this.userId)
       .order('created_at', { ascending: true });
     if (error) fail(error, 'Could not load workspaces');
     return (data || []).map((w: any) => ({
       id: w.id,
       user_id: w.user_id,
+      role: w.user_id === this.userId ? 'admin' : w.workspace_members?.[0]?.role,
       name: w.name,
       description: w.description || '',
       document_count: w.documents?.[0]?.count ?? 0,

@@ -143,11 +143,20 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
     let alive=true
     const sync=async()=>{
       try{
-        const [list,docs]=await Promise.all([api.getWorkspaces(),api.getDocuments(currentWorkspace.id)])
+        const [grants, sources] = await Promise.allSettled([
+          api.getWorkspaces(), api.getDocuments(currentWorkspace.id),
+        ]);
         if(!alive)return
-        if(!list.some(w=>w.id===currentWorkspace.id)||documents.some(d=>d.processing_status==='ready'&&!docs.some(row=>row.id===d.id))){
-          window.location.reload()
+        // A removed membership must clear the screen even if the documents request fails.
+        if (grants.status === 'fulfilled') {
+          const active = grants.value.find(w => w.id === currentWorkspace.id);
+          if (!active) return window.location.reload();
+          setWorkspaces(grants.value);
+          setCurrentWorkspace(prev => prev?.id === active.id && prev.role !== active.role ? active : prev);
         }
+        if (sources.status === 'fulfilled' && documents.some(d =>
+          d.processing_status === 'ready' && !sources.value.some(row => row.id === d.id)
+        )) window.location.reload();
       }catch{ /* The next authorized request must still pass RLS. */ }
     }
     const handle=setInterval(sync,30000)
