@@ -108,8 +108,24 @@ export function createApp() {
   }));
 
   // ------------------------------------------------------------ workspaces
-  api.get('/workspaces', secured(async (_req, res, repo) => {
-    res.json({ workspaces: await repo.listWorkspaces() });
+  api.get('/workspaces', secured(async (req, res, repo) => {
+    if (req.query.initial !== '1') {
+      res.json({ workspaces: await repo.listWorkspaces() });
+      return;
+    }
+    // One authenticated round trip for initial navigation. The stored ID is
+    // only a preference. RLS and the current membership list govern access.
+    const saved = isUuid(req.query.workspaceId) ? String(req.query.workspaceId) : undefined;
+    const list = repo.listWorkspaces();
+    const load = (id: string) => Promise.all([repo.listDocuments(id), repo.listConversations(id)]);
+    const [workspaces, prefetched] = await Promise.all([list, saved ? load(saved) : null]);
+    const active = workspaces.find(w => w.id === saved) ?? workspaces[0];
+    if (!active) {
+      res.json({ workspaces });
+      return;
+    }
+    const [documents, conversations] = active.id === saved && prefetched ? prefetched : await load(active.id);
+    res.json({ workspaces, initial: { id: active.id, documents, conversations } });
   }));
 
   api.post('/workspaces', secured(async (req, res, repo) => {

@@ -78,6 +78,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   const [modalType, setModalType] = useState<'summary' | 'insights' | 'quiz' | 'extract' | null>(null);
   const [readerDoc, setReaderDoc] = useState<DocumentItem | null>(null);
 
+  const hydrated = useRef<string | null>(null);
   const driven = useRef(new Set<string>()); // documents whose ingestion this tab is already driving
   const bump = () => setRefreshKey((k) => k + 1);
   const flash = (msg: string) => {
@@ -109,30 +110,45 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   }, []);
 
   useEffect(() => {
+    let active = true;
     (async () => {
       try {
-        let list = await refreshWorkspaces();
+        const saved = localStorage.getItem(WS_KEY);
+        const boot = await api.startWorkspace(saved);
+        if (!active) return;
+        let list = boot.workspaces;
         if (list.length === 0) {
           // Shared promise: React StrictMode runs effects twice in dev and must not create two workspaces.
           const uid = user?.id ?? '';
           if (!firstWorkspaceByUser.has(uid)) firstWorkspaceByUser.set(uid, api.createWorkspace('My workspace', 'Your first workspace.'));
           const first = await firstWorkspaceByUser.get(uid)!;
           list = [first];
-          setWorkspaces(list);
         }
-        const saved = localStorage.getItem(WS_KEY);
-        setCurrentWorkspace(list.find((w) => w.id === saved) || list[0]);
+        if (!active) return;
+        const selected = list.find(w => w.id === saved) || list[0];
+        setWorkspaces(list);
+        if (boot.initial && boot.initial.id === selected.id) {
+          hydrated.current = selected.id;
+          setDocuments(boot.initial.documents);
+          setConversations(boot.initial.conversations);
+        }
+        setCurrentWorkspace(selected);
       } catch (e: any) {
-        setBootError(e?.message || 'Could not load your workspaces.');
+        if (active) setBootError(e?.message || 'Could not load your workspaces.');
       } finally {
-        setBooting(false);
+        if (active) setBooting(false);
       }
     })();
-  }, [refreshWorkspaces, user?.id]);
+    return () => { active = false; };
+  }, [user?.id]);
 
   useEffect(() => {
     if (!currentWorkspace) return;
     localStorage.setItem(WS_KEY, currentWorkspace.id);
+    if (hydrated.current === currentWorkspace.id) {
+      hydrated.current = null;
+      return;
+    }
     loadDocuments(currentWorkspace.id);
     loadConversations(currentWorkspace.id);
   }, [currentWorkspace?.id, loadDocuments, loadConversations]);

@@ -125,6 +125,14 @@ export interface ChatResult {
 
 export const api = {
   // ---- workspaces
+  async startWorkspace(saved: string | null) {
+    const params = new URLSearchParams({ initial: '1' });
+    if (saved) params.set('workspaceId', saved);
+    return request<{
+      workspaces: Workspace[];
+      initial?: { id: string; documents: DocumentItem[]; conversations: Conversation[] };
+    }>('/workspaces?' + params);
+  },
   async getWorkspaces(): Promise<Workspace[]> {
     return (await request('/workspaces')).workspaces || [];
   },
