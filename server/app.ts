@@ -26,7 +26,9 @@ type AuthedHandler = (req: Request, res: Response, repo: Repo) => Promise<unknow
 /** Wraps a handler: authenticates, builds the RLS-scoped repo, and funnels errors to one place. */
 const secured = (fn: AuthedHandler): RequestHandler => async (req, res, next) => {
   try {
+    const start = performance.now();
     const auth = await authenticate(req);
+    res.locals.authMs = Math.round(performance.now() - start);
     await fn(req, res, new Repo(auth.db, auth.user.id));
   } catch (err) {
     next(err);
@@ -51,6 +53,23 @@ export function createApp() {
   });
 
   const api = express.Router();
+  let firstRequest = true;
+  api.use((req, res, next) => {
+    const first = firstRequest;
+    firstRequest = false;
+    const boot = req.path === '/workspaces' && req.query.initial === '1';
+    if (boot || first) {
+      const started = performance.now();
+      res.on('finish', () => {
+        // First request per process is a proxy, not platform initialization time.
+        console.info('dm-boot ' + JSON.stringify({
+          first, boot, region: process.env.VERCEL_REGION, status: res.statusCode,
+          authMs: res.locals.authMs, totalMs: Math.round(performance.now() - started),
+        }));
+      });
+    }
+    next();
+  });
   api.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next()});
   controls(api,secured);
 

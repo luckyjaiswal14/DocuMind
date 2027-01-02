@@ -30,7 +30,7 @@ export function cosineSimilarity(a: number[], b: number[]): number {
 type TaskType = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY';
 
 async function embedBatch(texts: string[], taskType: TaskType): Promise<number[][]> {
-  const gemini = getGeminiClient();
+  const gemini = await getGeminiClient();
   const response: any = await gemini.models.embedContent({
     model: GEMINI_MODELS.EMBEDDING,
     contents: texts.map((t) => t.slice(0, 8000)),

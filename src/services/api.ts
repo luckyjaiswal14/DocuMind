@@ -77,7 +77,9 @@ export async function request<T = any>(path: string, init: RequestInit = {}): Pr
     return await res.json() as T;
   }
 
-  for (const deadline of [8000, 15000]) {
+  // Recover sooner from a stalled initial read without replaying a write.
+  const firstDeadline = path.startsWith('/workspaces?initial=1') ? 4000 : 8000;
+  for (const deadline of [firstDeadline, 15000]) {
     const timeout = AbortSignal.timeout(deadline);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     try {

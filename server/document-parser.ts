@@ -1,6 +1,3 @@
-import mammoth from 'mammoth';
-
-
 export interface ParsedPage {
   pageNumber: number;
   content: string;
@@ -83,6 +80,7 @@ export async function parseDocxDocument(
   buffer: Buffer,
   filename: string
 ): Promise<ParsedDocument> {
+  const { default: mammoth } = await import('mammoth');
   const result = await mammoth.extractRawText({ buffer });
   const fullText = result.value || '';
   

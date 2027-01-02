@@ -1,16 +1,17 @@
-import { GoogleGenAI } from '@google/genai';
+import type { GoogleGenAI } from '@google/genai';
 import { config } from './config.js';
 import { HttpError } from './errors.js';
 
 let geminiClient: GoogleGenAI | null = null;
 
-export function getGeminiClient(): GoogleGenAI {
+export async function getGeminiClient(): Promise<GoogleGenAI> {
   if (!geminiClient) {
     const apiKey = config.geminiApiKey;
     if (!apiKey) {
       throw new HttpError(503, 'GEMINI_API_KEY is not configured on the server.');
     }
-    geminiClient = new GoogleGenAI({ apiKey });
+    const { GoogleGenAI } = await import('@google/genai');
+    geminiClient ??= new GoogleGenAI({ apiKey });
   }
   return geminiClient;
 }
@@ -67,7 +68,7 @@ export async function generateContentSafe(params: {
   model?: string;
   preferredModels?: string[];
 }): Promise<any> {
-  const gemini = getGeminiClient();
+  const gemini = await getGeminiClient();
   const modelsToTry = [
     params.model || GEMINI_MODELS.TEXT_GENERATION,
     ...(params.preferredModels || GEMINI_MODELS.TEXT_FALLBACKS),
@@ -118,7 +119,7 @@ export async function generateContentStreamSafe(params: {
   model?: string;
   preferredModels?: string[];
 }): Promise<any> {
-  const gemini = getGeminiClient();
+  const gemini = await getGeminiClient();
   const modelsToTry = [
     params.model || GEMINI_MODELS.TEXT_GENERATION,
     ...(params.preferredModels || GEMINI_MODELS.TEXT_FALLBACKS),
