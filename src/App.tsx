@@ -170,7 +170,8 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
     let active = true;
     const id = currentWorkspace.id;
     setBooting(true);
-    api.startWorkspace(id).then(({ workspaces, initial }) => {
+    const controller = new AbortController();
+    api.startWorkspace(id, undefined, controller.signal).then(({ workspaces, initial }) => {
       if (!active) return;
       const selected = workspaces.find(w => w.id === id);
       if (!selected || initial?.id !== id) {
@@ -185,7 +186,7 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
     }).finally(() => {
       if (active) setBooting(false);
     });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [currentWorkspace?.id]);
 
   // Discard previously rendered content if a workspace grant or source disappears.
@@ -388,6 +389,7 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
     return (
       <div className="h-full flex items-center justify-center bg-ink text-muted gap-2">
         <Loader2 className="w-5 h-5 animate-spin" /> {slow ? 'Still connecting to your workspace…' : 'Loading your workspace…'}
+        {slow && <button type="button" onClick={onRetry} className="rounded-lg border px-3 py-2 text-sm">Retry</button>}
       </div>
     );
   }

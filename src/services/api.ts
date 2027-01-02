@@ -82,7 +82,7 @@ export async function request<T = any>(path: string, init: RequestInit = {}, res
 
   // Recover sooner from a stalled initial read without replaying a write.
   const startup = path.startsWith('/workspaces?initial=1');
-  const deadlines = startup ? [2200, 3200, 5000] : [8000, 15000];
+  const deadlines = startup ? [1800, 2600, 3600, 6500] : [8000, 15000];
   for (const [attempt, deadline] of deadlines.entries()) {
     if (attempt && startup) {
       // Spread out reconnections across tabs after a shared interruption.
@@ -98,7 +98,12 @@ export async function request<T = any>(path: string, init: RequestInit = {}, res
       });
       // Include response decoding in the deadline. A response can stall after headers.
       const read = async () => {
-        const res = await authenticatedFetch(`/api${path}`, { ...init, headers, signal }, attempt === 0 ? restored : undefined);
+        // A distinct last GET avoids joining a stalled identical request in another tab.
+        const recovery = startup && attempt === deadlines.length - 1;
+        const url = recovery ? `/api${path}&retry=${Date.now()}` : `/api${path}`;
+        const res = await authenticatedFetch(url, {
+          ...init, headers, signal, ...(startup ? { cache: 'no-store' as const } : {}),
+        }, attempt === 0 ? restored : undefined);
         if (!res.ok) throw await readError(res);
         return await res.json() as T;
       };
