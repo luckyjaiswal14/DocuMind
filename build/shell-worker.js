@@ -24,17 +24,19 @@ self.addEventListener('activate', event => {
 });
 
 async function navigate(request) {
+  const cache = await caches.open(cacheName).catch(() => null);
+  const saved = await cache?.match('/').catch(() => null);
+  const age = Date.now() - Date.parse(saved?.headers.get('date') || '');
+  const usable = saved && age >= 0 && age < 86400000;
+  // Repeated visits can start immediately. A hard refresh still prefers the network.
+  if (usable && age < 60000 && request.cache !== 'reload') return saved;
   const live = fetch(request);
-  // Keep a fast path for new releases. Fall back only if navigation stalls.
-  const fallback = caches.open(cacheName).then(cache => cache.match('/')).catch(() => null);
+  if (!usable) return live;
   const result = await Promise.race([
     live.catch(() => null),
-    new Promise(resolve => setTimeout(() => resolve(null), 900))
+    new Promise(resolve => setTimeout(() => resolve(null), 350))
   ]);
-  if (result) return result;
-  const saved = await fallback;
-  const generated = Date.parse(saved?.headers.get('date') || '');
-  return saved && Date.now() - generated < 86400000 ? saved : live;
+  return !result || [502, 503, 504].includes(result.status) ? saved : result;
 }
 
 self.addEventListener('fetch', event => {

@@ -82,11 +82,11 @@ export async function request<T = any>(path: string, init: RequestInit = {}, res
 
   // Recover sooner from a stalled initial read without replaying a write.
   const startup = path.startsWith('/workspaces?initial=1');
-  const deadlines = startup ? [3000, 5000, 10000, 12000] : [8000, 15000];
+  const deadlines = startup ? [2200, 3200, 5000] : [8000, 15000];
   for (const [attempt, deadline] of deadlines.entries()) {
     if (attempt && startup) {
       // Spread out reconnections across tabs after a shared interruption.
-      await new Promise(resolve => setTimeout(resolve, 150 + Math.random() * 450));
+      await new Promise(resolve => setTimeout(resolve, 100 + Math.random() * 250));
     }
     const timeout = AbortSignal.timeout(deadline);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
@@ -96,11 +96,13 @@ export async function request<T = any>(path: string, init: RequestInit = {}, res
       const cancelled = new Promise<never>((_, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       });
-      const res = await Promise.race([
-        authenticatedFetch(`/api${path}`, { ...init, headers, signal }, attempt === 0 ? restored : undefined), cancelled,
-      ]);
-      if (!res.ok) throw await readError(res);
-      return await res.json() as T;
+      // Include response decoding in the deadline. A response can stall after headers.
+      const read = async () => {
+        const res = await authenticatedFetch(`/api${path}`, { ...init, headers, signal }, attempt === 0 ? restored : undefined);
+        if (!res.ok) throw await readError(res);
+        return await res.json() as T;
+      };
+      return await Promise.race([read(), cancelled]);
     } catch (error) {
       if (init.signal?.aborted) throw error;
       const transient = timeout.aborted || error instanceof TypeError ||
