@@ -171,7 +171,9 @@ export class Repo {
       .from('documents')
       .update({ ...patch, updated_at: new Date().toISOString() })
       .eq('id', id);
-    if (error?.code === '23505') throw new Error('Duplicate file in this workspace. Use the existing document.');
+    if (error?.code === '23505' && (patch.content_sha256 || error.message?.includes('documents_unique_source'))) {
+      throw new Error('Duplicate file in this workspace. Check Version history. Revoked copies remain restricted and cannot be uploaded again here.');
+    }
     if (error) fail(error, 'Could not update document');
   }
 
