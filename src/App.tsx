@@ -141,7 +141,10 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   useEffect(()=>{
     if(!currentWorkspace)return
     let alive=true
+    let syncing = false;
     const sync=async()=>{
+      if (syncing) return;
+      syncing = true;
       try{
         const [grants, sources] = await Promise.allSettled([
           api.getWorkspaces(), api.getDocuments(currentWorkspace.id),
@@ -157,7 +160,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
         if (sources.status === 'fulfilled' && documents.some(d =>
           d.processing_status === 'ready' && !sources.value.some(row => row.id === d.id)
         )) window.location.reload();
-      }catch{ /* The next authorized request must still pass RLS. */ }
+      } finally { syncing = false; }
     }
     const handle=setInterval(sync,30000)
     window.addEventListener('focus',sync)

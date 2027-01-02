@@ -88,13 +88,16 @@ export function Controls({
     void perform(reload);
   }, [workspace.id]);
   useEffect(() => {
+    let active = true;
+    let syncing = false;
     const sync = async () => {
-      if (busy) return;
+      if (busy || syncing) return;
+      syncing = true;
       try {
-        const data = await request<Index>(base);
+        const [data, items] = await Promise.all([request<Index>(base), api.getDocuments(workspace.id)]);
+        if (!active) return;
         setIndex(data);
         onRole(data.role);
-        const items = await api.getDocuments(workspace.id);
         setDocs(items);
         if (source && !items.some((d) => d.id === source.doc.id)) {
           show(undefined);
@@ -105,16 +108,20 @@ export function Controls({
           say('Withheld · Source or workspace access changed.');
         }
       } catch {
+        if (!active) return;
         setDocs([]);
         show(undefined);
         setRun(undefined);
         setIndex(undefined);
         say('Unable to confirm current access. Refresh to retry.');
+      } finally {
+        syncing = false;
       }
     };
     const timer = setInterval(sync, 15000);
     window.addEventListener('focus', sync);
     return () => {
+      active = false;
       clearInterval(timer);
       window.removeEventListener('focus', sync);
     };

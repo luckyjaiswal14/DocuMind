@@ -139,8 +139,9 @@ export function createApp() {
   }));
 
   api.get('/documents/:id', secured(async (req, res, repo) => {
-    const doc = await repo.requireDocument(req.params.id);
-    const pages = await repo.getPages(doc.id);
+    const id = uuidParam(req.params.id, 'document');
+    // Both queries use the caller's RLS policies. Return nothing until both succeed.
+    const [doc, pages] = await Promise.all([repo.requireDocument(id), repo.getPages(id)]);
     res.json({ document: { ...doc, pages, chunk_count: doc.chunks_total ?? 0 } });
   }));
 

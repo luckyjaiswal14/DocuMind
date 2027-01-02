@@ -32,6 +32,7 @@ async function authenticatedFetch(url: string, init: RequestInit) {
     if (token) headers.set('Authorization', 'Bearer ' + token);
     return fetch(url, { ...init, headers });
   };
+  init.signal?.throwIfAborted();
   const response = await send(session?.access_token);
   if (response.status !== 401 || !session) return response;
   const { data: { session: current } } = await supabase.auth.getSession();
@@ -61,14 +62,44 @@ async function readError(res: Response): Promise<ApiError> {
 export async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   if (init.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-  let res: Response;
-  try {
-    res = await authenticatedFetch(`/api${path}`, { ...init, headers });
-  } catch {
-    throw new ApiError(0, 'Network error. Check your connection and try again.');
+  // Keep writes and model jobs single-shot. Only navigation reads can be replayed.
+  const retryable = (init.method ?? 'GET') === 'GET' &&
+    /^\/(workspaces|documents|controls|conversations)(?:[/?]|$)/.test(path) &&
+    !path.endsWith('/evaluate');
+  if (!retryable) {
+    let res: Response;
+    try {
+      res = await authenticatedFetch(`/api${path}`, { ...init, headers });
+    } catch {
+      throw new ApiError(0, 'Network error. Check your connection and try again.');
+    }
+    if (!res.ok) throw await readError(res);
+    return await res.json() as T;
   }
-  if (!res.ok) throw await readError(res);
-  return (await res.json()) as T;
+
+  for (const deadline of [8000, 15000]) {
+    const timeout = AbortSignal.timeout(deadline);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    try {
+      signal.throwIfAborted();
+      // Session restoration may itself be waiting on a browser lock.
+      const cancelled = new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+      const res = await Promise.race([
+        authenticatedFetch(`/api${path}`, { ...init, headers, signal }), cancelled,
+      ]);
+      if (!res.ok) throw await readError(res);
+      return await res.json() as T;
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      const transient = timeout.aborted || error instanceof TypeError ||
+        (error instanceof ApiError && [502, 503, 504].includes(error.status));
+      if (!transient) throw error;
+      if (deadline === 15000 && error instanceof ApiError) throw error;
+    }
+  }
+  throw new ApiError(0, 'The workspace took too long to respond. Please retry.');
 }
 
 export const post = <T = any>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });

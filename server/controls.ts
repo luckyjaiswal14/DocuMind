@@ -236,18 +236,19 @@ export function controls(api: Router, secured: Secure) {
     secured(async (req, res, repo) => {
       const w = id(req.params.workspace),
         role = await check(repo, w);
-      const members =
+      // Authorize first, then fetch the two independent lists together.
+      const [membership, history] = await Promise.all([
         role === 'admin'
-          ? result(await repo.db.from('workspace_members').select('*').eq('workspace_id', w))
-          : [];
-      const runs = result(
-        await repo.db
-          .from('evidence_runs')
+          ? repo.db.from('workspace_members').select('*').eq('workspace_id', w)
+          : null,
+        repo.db.from('evidence_runs')
           .select('id,created_at,document_ids,review_events(verdict,created_at),status:snapshot->>status')
           .eq('workspace_id', w)
           .order('created_at', { ascending: false })
           .limit(100),
-      );
+      ]);
+      const members = membership ? result(membership) : [];
+      const runs = result(history);
       res.json({ role, members, runs });
     }),
   );
