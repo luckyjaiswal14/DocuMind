@@ -149,9 +149,26 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       hydrated.current = null;
       return;
     }
-    loadDocuments(currentWorkspace.id);
-    loadConversations(currentWorkspace.id);
-  }, [currentWorkspace?.id, loadDocuments, loadConversations]);
+    let active = true;
+    const id = currentWorkspace.id;
+    setBooting(true);
+    api.startWorkspace(id).then(({ workspaces, initial }) => {
+      if (!active) return;
+      const selected = workspaces.find(w => w.id === id);
+      if (!selected || initial?.id !== id) {
+        throw new Error('Workspace unavailable. Retry to refresh your access.');
+      }
+      setWorkspaces(workspaces);
+      setCurrentWorkspace(selected);
+      setDocuments(initial.documents);
+      setConversations(initial.conversations);
+    }).catch(error => {
+      if (active) setBootError(error?.message || 'Could not load this workspace.');
+    }).finally(() => {
+      if (active) setBooting(false);
+    });
+    return () => { active = false; };
+  }, [currentWorkspace?.id]);
 
   // Discard previously rendered content if a workspace grant or source disappears.
   useEffect(()=>{
@@ -223,6 +240,8 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
   // ---------------------------------------------------------------- actions
   const selectWorkspace = (ws: Workspace) => {
+    if (ws.id === currentWorkspace?.id) return;
+    setBooting(true);
     setModalDoc(null);setModalType(null);setCompareOpen(false);setSearchQuery('');
     setDocuments([]);setConversations([]);setCurrentWorkspace(ws);
     setActiveConversationId(null);
