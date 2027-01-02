@@ -65,7 +65,7 @@ export default function App() {
   return <Shell key={user.id + ":" + attempt} onRetry={() => retry(n => n + 1)} onSignOut={signOut} />;
 }
 
-function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => void }) {
+function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => Promise<void> }) {
   const { user, session } = useAuth();
   const [tab, setTab] = useState<ActiveTab>('dashboard');
   const [collapsed, setCollapsed] = useState(false);
@@ -77,6 +77,17 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [strictMode, setStrictMode] = useState(true);
+  const [exitState, setExitState] = useState<'idle' | 'pending' | 'error'>('idle');
+  const handleSignOut = async () => {
+    if (exitState === 'pending') return;
+    setExitState('pending');
+    try {
+      await onSignOut();
+      setExitState('idle');
+    } catch {
+      setExitState('error');
+    }
+  };
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -440,7 +451,7 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
             setTab('search');
           }}
           onOpenSettings={() => setSettingsOpen(true)}
-          onSignOut={onSignOut}
+          onSignOut={handleSignOut}
           canUpload={!!currentWorkspace && currentWorkspace.user_id===user?.id}
         />
 
@@ -533,6 +544,18 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
         </main>
       </div>
 
+      {exitState !== 'idle' && (
+        <div className="fixed inset-x-0 top-0 z-[9999] flex items-center justify-center gap-3 bg-surface p-4 shadow-lg"
+          role={exitState === 'error' ? 'alert' : 'status'}>
+          {exitState === 'pending' ? 'Signing out…' : (
+            <>
+              <span>Sign-out failed. You’re still signed in.</span>
+              <button className="underline" onClick={handleSignOut}>Retry sign-out</button>
+              <button onClick={() => setExitState('idle')}>Dismiss</button>
+            </>
+          )}
+        </div>
+      )}
       {toast && (
         <div role="status" className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] rounded-lg border border-white/10 bg-raised-2 px-4 py-2.5 text-sm shadow-2xl">
           {toast}
@@ -547,7 +570,7 @@ function Shell({ onRetry, onSignOut }: { onRetry: () => void; onSignOut: () => v
         onDocumentUpdate={onDocumentUpdate}
       />
       <NewWorkspaceModal isOpen={newWsOpen} onClose={() => setNewWsOpen(false)} onWorkspaceCreated={createdWorkspace} />
-      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} user={user} onSignOut={onSignOut} />
+      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} user={user} onSignOut={handleSignOut} />
       <ViewBoundary key={modalType || String(compareOpen)}><React.Suspense fallback={<div role="status" className="fixed bottom-4 right-4 bg-surface p-3">Loading tools…</div>}>
       {compareOpen && <DocumentComparatorModal isOpen={compareOpen} onClose={() => setCompareOpen(false)} documents={readyDocs} />}
       {modalType === 'summary' && <DocumentSummarizerModal isOpen={modalType === 'summary'} onClose={closeTool} document={modalDoc} />}
