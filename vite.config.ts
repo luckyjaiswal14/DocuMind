@@ -1,6 +1,8 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 
@@ -28,7 +30,20 @@ function publicConfig(mode: string) {
 
 export default defineConfig(({ mode }) => ({
   define: publicConfig(mode),
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), {
+    name: 'documind-public-shell',
+    apply: 'build',
+    writeBundle(output) {
+      const dir = output.dir || 'dist';
+      const html = readFileSync(path.join(dir, 'index.html'), 'utf8');
+      const files = Array.from(html.matchAll(/(?:href|src)="(\/assets\/[a-zA-Z0-9_-]+\.(?:js|css))"/g), m=>m[1]);
+      if (!files.length) throw Error('Missing startup assets');
+      const template = readFileSync(path.join(__dirname, 'build/shell-worker.js'), 'utf8');
+      const release = createHash('sha256').update(html).update(template).digest('hex').slice(0,16);
+      writeFileSync(path.join(dir,'shell-worker.js'), template
+        .replace('__PUBLIC_FILES__', JSON.stringify(files)).replace('__RELEASE__', release));
+    },
+  }],
   resolve: { alias: { '@': path.resolve(__dirname, '.') } },
   build: {
     rollupOptions: {

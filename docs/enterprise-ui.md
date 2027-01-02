@@ -15,3 +15,7 @@ Library, search, evidence, controls and analysis modules load on demand. Account
 Use two signed-in accounts with distinct authorized content. Confirm dashboard rows and thread titles independently after reload. Check version filters, review visibility, source page highlights, account diagnostics and appearance persistence. Report browser navigation separately from API processing time. Never use the sample route for production verification.
 
 PDF navigation reuses a single PDF.js task while the reader is mounted for the same version. Each render still requests a fresh authorized download URL. The reader discards the task on close, version change or render failure. No browser storage or service worker is used for private PDFs.
+
+## Browser navigation recovery
+
+The production build generates a worker with an explicit allowlist derived from the public entry HTML. It fetches that HTML without credentials and keeps a release-specific copy plus the startup JS and CSS. A return visit to the bare root tries the network first. After 900 ms or a network failure, a saved shell less than 24 hours old may start the app. A first visit still requires connectivity. The worker ignores query URLs, requests with Authorization, mutations, API paths, external services and all document content. This is not offline document access. All workspace reads still require live authorization.

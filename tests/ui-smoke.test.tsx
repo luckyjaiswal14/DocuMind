@@ -43,7 +43,7 @@ describe('UI smoke (server-render, no browser)', () => {
         onRenameConversation={async () => undefined} onDeleteConversation={noop}
         collapsed={false} onToggleCollapse={noop} mobileOpen={false} onCloseMobile={noop} />
     );
-    for (const label of ['Overview', 'Documents', 'Review', 'Runs', 'Research', 'Insights', 'Search', 'Settings']) expect(html).toContain(label);
+    for (const label of ['Overview', 'Document library', 'Reviews', 'Saved runs', 'Evidence workspace', 'Activity', 'Version history', 'Insights', 'Search', 'Settings']) expect(html).toContain(label);
     expect(html).toContain('No conversations yet');
   });
 
