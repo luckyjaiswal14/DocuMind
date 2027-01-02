@@ -12,7 +12,18 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body class="antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div role="status" style="display:grid;place-content:center;min-height:100vh;text-align:center;font:16px system-ui;background:#171324;color:#eee9ff">
+        <strong>Loading DocuMind…</strong>
+        <button id="startup-retry" hidden style="margin-top:16px;padding:10px;background:#d3bfff;color:#171324;border:0;border-radius:6px">Retry</button>
+      </div>
+    </div>
+    <script>
+      // Remains usable if the initial module graph stalls before React mounts.
+      const retry = document.getElementById('startup-retry');
+      retry.onclick = () => location.reload();
+      setTimeout(() => { if (retry.isConnected) retry.hidden = false; }, 5000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
